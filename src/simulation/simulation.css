@@ -1,0 +1,332 @@
+.sim-workspace {
+  max-width: 74rem;
+  margin-inline: auto;
+  display: grid;
+  gap: 1.2rem;
+  color: #183c52;
+}
+.sim-intro h1 {
+  font-size: clamp(1.55rem, 3vw, 2.1rem);
+  font-weight: 750;
+}
+.sim-intro > p:first-child {
+  font-size: 0.78rem;
+  color: #247091;
+}
+.sim-intro > p:last-child,
+.sim-note {
+  color: #486779;
+  font-size: 0.85rem;
+  line-height: 1.85;
+}
+.sim-panel {
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #d7e9f0;
+  border-radius: 1.4rem;
+  padding: clamp(1rem, 2vw, 1.6rem);
+  min-width: 0;
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+}
+.sim-builder {
+  border-block-start: 3px solid #3388a6;
+}
+.sim-workspace h2,
+.sim-report h2 {
+  font-weight: 750;
+  font-size: 1.15rem;
+}
+.sim-workspace h3,
+.sim-report h3 {
+  font-weight: 700;
+}
+.sim-layout {
+  display: grid;
+  gap: 1rem;
+  align-items: start;
+}
+.sim-cells {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 0.7rem;
+}
+.sim-field {
+  min-width: 0;
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.84rem;
+}
+.sim-field input,
+.sim-field textarea,
+.sim-field select {
+  width: 100%;
+  min-width: 0;
+}
+.sim-actions,
+.sim-bar {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.sim-bar {
+  justify-content: space-between;
+}
+.sim-workspace small {
+  font-size: 0.76rem;
+  color: #4c6b7c;
+}
+.sim-chip,
+.sim-map {
+  border: 1px solid #c6dfe8;
+  border-radius: 0.65rem;
+  background: #f6fafc;
+  padding: 0.3rem 0.65rem;
+  font-size: 0.84rem;
+}
+.sim-chip:hover,
+.sim-library button[aria-pressed="true"],
+.sim-runlist button[aria-pressed="true"] {
+  background: #e1f2f8;
+  color: #07516e;
+}
+.sim-link,
+.sim-reference a,
+.sim-reference button,
+.sim-references a {
+  color: #086783;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-size: 0.85rem;
+  justify-self: start;
+}
+.sim-workspace button:disabled {
+  opacity: 0.55;
+}
+.sim-rows,
+.sim-preview,
+.sim-trend {
+  border: 1px solid #d7e8ef;
+  border-radius: 0.9rem;
+  padding: 0.8rem;
+}
+.sim-preview > summary {
+  cursor: pointer;
+  color: #175b75;
+  font-weight: 600;
+}
+.sim-row {
+  border-block-start: 1px solid #e2edf1;
+  margin-top: 0.6rem;
+  padding-top: 0.65rem;
+  display: flex;
+  gap: 0.65rem;
+  align-items: end;
+}
+.sim-row > .sim-cells {
+  flex: 1;
+}
+.sim-remove,
+.sim-error {
+  color: #a12734;
+  font-size: 0.82rem;
+}
+.sim-warning {
+  background: #fff5dc;
+  padding: 0.65rem;
+  border-radius: 0.65rem;
+  font-size: 0.85rem;
+}
+.sim-library button,
+.sim-runlist button:not(.sim-remove) {
+  text-align: start;
+  padding: 0.65rem 0.8rem;
+  border-radius: 0.6rem;
+}
+.sim-library button small,
+.sim-runlist small {
+  display: block;
+}
+.sim-library,
+.sim-runlist {
+  max-height: 32rem;
+  overflow: auto;
+}
+.sim-runlist {
+  display: grid;
+  gap: 0.3rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+.sim-run,
+.sim-report,
+.sim-inputs,
+.sim-references,
+.sim-reference,
+.sim-turns {
+  display: grid;
+  gap: 0.75rem;
+  align-content: start;
+}
+.sim-run,
+.sim-report,
+.sim-reference,
+.sim-references {
+  padding-block-start: 1rem;
+  border-block-start: 1px solid #d7e8ef;
+}
+.sim-run {
+  justify-items: start;
+}
+.sim-report {
+  margin-top: 0.9rem;
+}
+.sim-scroll {
+  overflow-x: auto;
+}
+.sim-table {
+  border-collapse: collapse;
+  text-align: start;
+  width: 100%;
+  font-size: 0.83rem;
+}
+.sim-table th,
+.sim-table td {
+  padding: 0.55rem 0.65rem;
+  text-align: start;
+  border-bottom: 1px solid #e1eaf0;
+  vertical-align: top;
+}
+.sim-table th {
+  background: #edf6f9;
+  font-weight: 650;
+}
+.sim-map {
+  display: block;
+  max-width: 10rem;
+  margin-top: 0.3rem;
+}
+.sim-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 0.6rem;
+}
+.sim-metrics > div {
+  background: #eff7fa;
+  padding: 0.8rem;
+  border-radius: 0.7rem;
+}
+.sim-metrics p,
+.sim-references,
+.sim-reference p {
+  font-size: 0.83rem;
+}
+.sim-metrics b {
+  font-size: 1.25rem;
+}
+.sim-turns,
+.sim-excerpt {
+  max-height: 15rem;
+  overflow: auto;
+}
+.sim-turns > div {
+  border-inline-start: 3px solid #c4dfe7;
+  padding: 0.4rem 0.8rem;
+  font-size: 0.9rem;
+}
+.sim-excerpt {
+  white-space: pre-wrap;
+  background: #f5fafc;
+  padding: 0.6rem;
+}
+.sim-references p {
+  overflow-wrap: anywhere;
+}
+.sim-trend svg {
+  width: 100%;
+  height: 7.5rem;
+}
+.sim-trend figcaption {
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+.simulation-print {
+  display: none;
+}
+@media (min-width: 900px) {
+  .sim-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(12rem, 16rem);
+  }
+}
+@media print {
+  @page {
+    size: A4;
+    margin: 15mm;
+  }
+  body:has(.simulation-print) > :not(.simulation-print) {
+    display: none !important;
+  }
+  html:has(.simulation-print),
+  body:has(.simulation-print),
+  .simulation-print {
+    margin: 0 !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    background: white !important;
+    color: #122f41 !important;
+  }
+  .simulation-print {
+    display: block !important;
+    direction: rtl;
+    font:
+      10pt/1.65 Tahoma,
+      Arial,
+      sans-serif;
+  }
+  .simulation-print section,
+  .simulation-print .sim-report,
+  .simulation-print .sim-inputs,
+  .simulation-print .sim-references {
+    display: block;
+  }
+  .simulation-print .sim-inputs > *,
+  .simulation-print .sim-report > *,
+  .simulation-print .sim-references > div {
+    margin-block: 0.6em;
+  }
+  .simulation-print .sim-scroll {
+    overflow: visible;
+  }
+  .simulation-print .sim-table {
+    font-size: 9pt;
+    table-layout: auto;
+  }
+  .simulation-print th,
+  .simulation-print td {
+    padding: 3pt 5pt;
+    overflow-wrap: anywhere;
+  }
+  .simulation-print tr,
+  .simulation-print .sim-metrics,
+  .simulation-print .sim-trend {
+    break-inside: avoid;
+  }
+  .simulation-print thead {
+    display: table-header-group;
+  }
+  .simulation-print h2,
+  .simulation-print h3,
+  .simulation-print h4 {
+    break-after: avoid;
+  }
+  .simulation-print a {
+    color: inherit;
+  }
+  .simulation-print .sim-references a::after {
+    content: " (" attr(href) ")";
+    direction: ltr;
+    unicode-bidi: isolate;
+    font-size: 8pt;
+    overflow-wrap: anywhere;
+  }
+}

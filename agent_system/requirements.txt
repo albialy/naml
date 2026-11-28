@@ -11,3 +11,8 @@ ddgs
 psycopg[binary]>=3.2,<4
 
 simpy==4.1.2
+openpyxl>=3.1.5,<4
+defusedxml>=0.7.1,<1
+pdfplumber>=0.11.9,<0.12
+pypdfium2>=4.30,<6
+networkx>=3.4,<4

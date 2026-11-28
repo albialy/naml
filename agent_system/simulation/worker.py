@@ -11,9 +11,10 @@ log = logging.getLogger(__name__)
 class Cancelled(Exception):
     pass
 
-def run_one():
+def run_one(prefer_adaptive=False):
     service.pulse()
-    job = service.claim()
+    first, second = (service.ADAPTIVE_QUEUE, service.QUEUE) if prefer_adaptive else (service.QUEUE, service.ADAPTIVE_QUEUE)
+    job = service.claim(first) or service.claim(second)
     if not job:
         return False
     last_check = 0.0
@@ -43,9 +44,12 @@ def main():
     stopped = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stopped.set())
+    prefer_adaptive = False
     while not stopped.is_set():
         try:
-            busy = run_one()
+            busy = run_one(prefer_adaptive)
+            if busy:
+                prefer_adaptive = not prefer_adaptive
         except Exception:
             log.exception("Simulation queue unavailable")
             busy = False

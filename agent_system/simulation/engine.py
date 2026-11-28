@@ -77,6 +77,15 @@ def once(spec: ProcessSpec, seed: int, check):
             "stations": stations}
 
 def run_experiment(spec, repetitions=5, seed=42, check=lambda: None):
+    if isinstance(spec, dict) and spec.get("schema_version") == 2:
+        from .methods import METHODS
+        if spec.get("kind") not in METHODS:
+            raise ValueError("لا تتوفر طريقة حساب لهذه الدراسة بعد")
+        model, calculate = METHODS[spec["kind"]]
+        if repetitions != 1:
+            raise ValueError("هذه التجربة حتمية وتُحسب مرة واحدة")
+        check()
+        return calculate(model.model_validate(spec), check)
     spec = ProcessSpec.model_validate(spec)
     if not 1 <= repetitions <= 20 or not 0 <= seed <= 2147483600:
         raise ValueError("invalid_run_parameters")

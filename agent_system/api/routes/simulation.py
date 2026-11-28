@@ -5,8 +5,10 @@ from agent_system.core.auth.middleware import get_current_user
 from agent_system.core.auth.models import User
 from agent_system.simulation import service
 from agent_system.simulation.schema import SaveScenario, RunRequest, template
+from .simulation_intake import router as intake
 
 router = APIRouter(prefix="/api/simulation")
+router.include_router(intake)
 
 @router.get("/status")
 def status(user: User = Depends(get_current_user)):
