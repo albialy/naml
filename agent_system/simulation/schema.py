@@ -1,9 +1,7 @@
 """One explicit process contract shared by factory and office templates."""
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field, model_validator
-
-class Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, allow_inf_nan=False)
+from pydantic import Field, TypeAdapter, model_validator
+from .models import Strict, QueueStudy, Roster, Cohort, Evidence, Design
 
 class Stage(Strict):
     id: str = Field(min_length=1, max_length=40, pattern=r"^[a-zA-Z0-9_-]+$")
@@ -42,8 +40,12 @@ class ProcessSpec(Strict):
             raise ValueError("معرّف كل مرحلة يجب أن يكون فريدًا")
         return self
 
+Experiment = ProcessSpec | QueueStudy | Roster | Cohort | Design
+experiment_adapter = TypeAdapter(Experiment)
+
 class SaveScenario(Strict):
-    spec: ProcessSpec
+    spec: Experiment
+    evidence: list[Evidence] = Field(default_factory=list, max_length=80)
     project_id: str | None = Field(default=None, max_length=100)
     parent_id: str | None = Field(default=None, max_length=100)
 

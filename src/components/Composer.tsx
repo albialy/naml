@@ -1,6 +1,7 @@
 import { useRef, useState, useEffect } from "react";
 import { Paperclip, Send } from "lucide-react";
 import { Button } from "./ui/Button";
+import { requestsSimulation } from "../simulation/handoff";
 export type ResponseDetail = "auto" | "brief" | "detailed";
 export interface ChatRequest { task: string; response_detail: ResponseDetail }
 export function Composer({
@@ -13,6 +14,7 @@ export function Composer({
   draftKey,
   running = false,
   onInterrupt,
+  onExperiment,
 }: {
   onSend: (text: string, detail: ResponseDetail) => void;
   busy?: boolean;
@@ -23,6 +25,7 @@ export function Composer({
   draftKey?: string;
   running?: boolean;
   onInterrupt?: (text: string, detail: ResponseDetail) => void;
+  onExperiment?: (text: string, file?: File) => void;
 }) {
   const [text, setText] = useState(() => {
     try { return draftKey ? sessionStorage.getItem(draftKey) || "" : ""; } catch { return ""; }
@@ -46,6 +49,7 @@ export function Composer({
         e.preventDefault();
         if (text.trim() && !busy) {
           if (running && onInterrupt) onInterrupt(text.trim(), detail);
+          else if (!running && onExperiment && requestsSimulation(text)) onExperiment(text.trim());
           else if (!running) onSend(text.trim(), detail);
         }
       }}
@@ -71,13 +75,17 @@ export function Composer({
           <input
             ref={file}
             type="file"
-            accept=".txt,.md,.csv"
+            accept={onExperiment ? ".txt,.md,.csv,.xlsx,.pdf" : ".txt,.md,.csv"}
             className="hidden"
             onChange={async (e) => {
               const f = e.target.files?.[0];
               e.target.value = "";
               if (!f) return;
               setFileError("");
+              if (onExperiment && /\.(xlsx|pdf)$/i.test(f.name)) {
+                if (f.size > 4*1024*1024) {setFileError("حجم ملف المحاكاة يتجاوز ٤ ميغابايت.");return;}
+                onExperiment(text.trim(),f);return;
+              }
               if (!/\.(txt|md|csv)$/i.test(f.name) || f.size > 60000) {
                 setFileError(
                   "اختر ملف TXT أو MD أو CSV بحجم أقل من 60 كيلوبايت.",
@@ -103,7 +111,7 @@ export function Composer({
           <Button
             type="button"
             variant="ghost"
-            aria-label="إرفاق ملف نصي"
+            aria-label="إرفاق ملف"
             disabled={busy}
             onClick={() => file.current?.click()}
           >
@@ -112,6 +120,7 @@ export function Composer({
           <span className="text-xs muted">
             {text.length.toLocaleString("ar")} / ٢٠٬٠٠٠
           </span>
+          {onExperiment && !running && <button type="button" className="text-xs text-sky-800" disabled={busy} onClick={()=>onExperiment(text.trim())}>فتح كتجربة</button>}
           <select
             aria-label="تفصيل الإجابة"
             className="rounded-xl border border-sky-100 bg-white/80 px-2 py-1 text-sm"
@@ -130,7 +139,7 @@ export function Composer({
         </Button>
       </div>
       <p className="text-xs muted mt-3">
-        {running ? "اكتب توجيهك، ثم اضغط إيقاف وإرسال التوجيه لاستكمال الحوار به." : "Enter للإرسال · Shift+Enter لسطر جديد · إرفاق TXT، MD، CSV"}
+        {running ? "اكتب توجيهك، ثم اضغط إيقاف وإرسال التوجيه لاستكمال الحوار به." : "Enter للإرسال · Shift+Enter لسطر جديد" + (onExperiment ? " · Excel وPDF للمحاكاة" : "")}
       </p>
       {(error || fileError) && (
         <p role="alert" className="text-red-700 text-sm mt-3">

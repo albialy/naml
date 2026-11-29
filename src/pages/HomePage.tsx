@@ -14,7 +14,9 @@ import { useAuthStore } from "../store/authStore";
 import { ConversationSummary } from "../types";
 import { Composer, ChatRequest } from "../components/Composer";
 import { Project } from "../types/project";
+import { useStartExperiment } from "../simulation/handoff";
 export function HomePage() {
+  const startExperiment = useStartExperiment();
   const user = useAuthStore((s) => s.user);
   const navigate = useNavigate();
   const cache = useQueryClient();
@@ -57,6 +59,7 @@ export function HomePage() {
         </p>
       </div>
       <Composer
+        onExperiment={startExperiment}
         prefill={hint.startsWith("اكتب") ? undefined : hint}
         onSend={(task, response_detail) => send.mutate({task, response_detail})}
         busy={send.isPending}

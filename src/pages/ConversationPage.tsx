@@ -10,6 +10,7 @@ import { Composer, ResponseDetail } from '../components/Composer';
 import { ExecutionDetails } from '../components/ExecutionDetails';
 import { ConversationPreview } from '../components/ConversationPreview';
 import { Conversation } from '../types';
+import { useStartExperiment } from '../simulation/handoff';
 
 function errorMessage(error: any) {
   const detail = error?.response?.data?.detail;
@@ -63,6 +64,7 @@ function ConversationWorkspace({ id }: { id: string }) {
     onSuccess: async () => {setEditing(null);setReference(null);send.reset();stop.reset();await refresh();},
     onError: () => {void refresh();},
   });
+  const startExperiment = useStartExperiment(conversation?.project_id);
   const running = activeStates.includes(conversation?.status || '');
   const pending = send.isPending || stop.isPending || changeBranch.isPending;
   const owner = conversation?.user_id === user?.id;
@@ -90,7 +92,7 @@ function ConversationWorkspace({ id }: { id: string }) {
       <div className="min-w-0"><h1 className="text-xl font-bold break-words">{conversation.title}</h1><p className="text-xs muted mt-2">ناقش، عدّل، وواصل من حيث وصلت.</p></div>
       <div className="flex gap-3 flex-wrap items-center text-sm text-sky-700">
         <button type="button" aria-pressed={preview} className="flex gap-1 items-center" onClick={() => setPreview(!preview)}><PanelLeft size={17}/>{preview ? 'إخفاء المعاينة' : 'معاينة العمل'}</button>
-        <Link to={conversation.project_id ? "/simulation?project_id=" + encodeURIComponent(conversation.project_id) : "/simulation"}>فتح المحاكاة</Link>
+        <button type="button" onClick={()=>startExperiment([...conversation.messages].reverse().find(m=>m.role==="user")?.content||"")}>فتح المحاكاة</button>
         <Link to="/" className="flex gap-1 items-center"><Plus size={17}/>محادثة جديدة</Link>
       </div>
     </header>
@@ -105,7 +107,7 @@ function ConversationWorkspace({ id }: { id: string }) {
     <div className={preview ? 'grid xl:grid-cols-2 gap-5 items-start' : ''}>
       <main className="min-w-0">
         <div className="space-y-4">
-          {conversation.messages.map(message => <article id={message.id} key={message.id} className={`rounded-2xl p-4 md:p-5 border min-w-0 ${message.role === 'user' ? 'ml-4 md:ml-10 bg-white/60 border-sky-100' : 'bg-[#f7fbfe] border-sky-200/60'}`}>
+          {conversation.messages.map((message,index) => <article id={message.id} key={message.id} className={`rounded-2xl p-4 md:p-5 border min-w-0 ${message.role === 'user' ? 'ml-4 md:ml-10 bg-white/60 border-sky-100' : 'bg-[#f7fbfe] border-sky-200/60'}`}>
             <div className="flex items-center justify-between gap-3 mb-3 text-sm"><span className="font-bold text-sky-700">{message.role === 'user' ? 'أنت' : '🐜 نمل'}</span><time className="text-[11px] muted">{new Date(message.created_at).toLocaleTimeString('ar-SA', {hour:'2-digit',minute:'2-digit'})}</time></div>
             {message.reference && <blockquote className="text-xs border-r-2 border-sky-400 pr-3 mb-3 text-slate-600 whitespace-pre-wrap max-h-28 overflow-auto">{message.reference.text}</blockquote>}
             {message.status === 'failed' && <p className="text-red-700 mb-3 text-sm">تعذر إكمال هذا الرد. يمكنك إعادة المحاولة.</p>}
@@ -121,7 +123,7 @@ function ConversationWorkspace({ id }: { id: string }) {
             }} className="leading-8 break-words [&_p]:mb-3 [&_h1]:text-2xl [&_h2]:text-xl [&_h3]:font-bold [&_pre]:overflow-auto [&_pre]:bg-slate-100 [&_pre]:p-4 [&_pre]:rounded-xl [&_a]:text-sky-700 [&_ul]:list-disc [&_ul]:pr-5">
               {message.role === 'user' ? <p className="whitespace-pre-wrap">{message.content}</p> : <ReactMarkdown components={{pre: ({children}) => <details className="my-3"><summary className="cursor-pointer text-sm text-sky-700">عرض الكود</summary><pre dir="ltr" className="text-left text-sm">{children}</pre></details>}}>{message.content}</ReactMarkdown>}
             </div>}
-            {message.role === "assistant" && message.simulation_suggested && <Link className="block my-3 rounded-xl bg-sky-100 p-3 text-sm text-sky-800" to={conversation.project_id ? "/simulation?project_id=" + encodeURIComponent(conversation.project_id) : "/simulation"}>يمكن اختبار هذا السؤال بمحاكاة. افتح المساحة وحدد المراحل والافتراضات؛ لن يبدأ الحساب تلقائيًا. ←</Link>}
+            {message.role === "assistant" && message.simulation_suggested && <button type="button" className="block my-3 rounded-xl bg-sky-100 p-3 text-sm text-sky-800" onClick={()=>startExperiment(conversation.messages.slice(0,index).reverse().find(m=>m.role==="user")?.content||"")}>إعداد تجربة لهذا السؤال</button>}
             {!editing && <div className="flex items-center flex-wrap gap-3 mt-3 text-xs text-sky-700">
               <button type="button" className="inline-flex items-center gap-1" onClick={() => copy(message.id, message.content)}><Copy size={14}/>{copiedId === message.id ? 'تم النسخ' : 'نسخ'}</button>
               {owner && message.status !== 'cancelled' && <button type="button" className="inline-flex items-center gap-1" onClick={() => quote(message.id, message.content)}><Quote size={14}/>مناقشة هذا</button>}
@@ -140,7 +142,7 @@ function ConversationWorkspace({ id }: { id: string }) {
         {owner && <div className="sticky bottom-0 pt-4 pb-2 bg-[#eff7fc]/95 mt-4 rounded-t-2xl">
           {reference && <div className="p-3 mb-2 bg-sky-50 border border-sky-100 rounded-xl text-sm"><div className="flex justify-between gap-3"><span className="font-bold">النص المقصود</span><button type="button" aria-label="إزالة النص المحدد" onClick={() => setReference(null)}><X size={16}/></button></div><p className="text-xs whitespace-pre-wrap max-h-24 overflow-auto mt-2">{reference.text}</p></div>}
           <Composer key={id + ':' + conversation.branch_id} draftKey={'naml-draft:' + user?.id + ':' + id + ':' + conversation.branch_id} resetKey={resetKey}
-            busy={pending || !!editing} running={running}
+            busy={pending || !!editing} running={running} onExperiment={startExperiment}
             onSend={(task,response_detail) => send.mutate({task,response_detail,...(reference ? {reference} : {})})}
             onInterrupt={(task,response_detail) => send.mutate({task,response_detail,interrupt_session_id:conversation.active_session_id,...(reference ? {reference} : {})})}
             error={actionError ? errorMessage(actionError) : undefined}/>
