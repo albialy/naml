@@ -266,6 +266,7 @@ function Workspace({ projectId, handoffKey }: { projectId: string | null; handof
         <p>نمل / المحاكاة</p>
         <h1>مساحة التجارب</h1>
         <p>صف السؤال أو ارفع البيانات، ثم راجع التجربة وشغّلها.
+          <br /><Link className="sim-link" to="/simulation/vision">جرّب أسئلة الصور من Kaggle</Link>
           <br /><Link className="sim-link" to="/simulation/directions">اختبر ثبات إجابات نمل في تتبّع الاتجاهات</Link>
         </p>
       </header>

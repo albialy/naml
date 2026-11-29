@@ -1,14 +1,16 @@
 // Arabic adaptations of Google DeepMind's public HFE family 308, CC BY 4.0.
 export const directionsSource = "https://www.kaggle.com/datasets/deepmind/hfe-public"
 
-export interface DirectionQuestion {
+export interface TrialQuestion {
   id: string
   title: string
   prompt: string
+  image?: string
+  format?: "number" | "colors"
   reference: string
 }
 
-export const directionQuestions: DirectionQuestion[] = [
+export const directionQuestions: TrialQuestion[] = [
   {
     id: "9b19d78d37b2cb55",
     title: "دوّارة الرياح",
@@ -35,7 +37,14 @@ export const directionQuestions: DirectionQuestion[] = [
   },
 ]
 
-export function matchesDirectionAnswer(answer: string, question: DirectionQuestion) {
+export function matchesDirectionAnswer(answer: string, question: TrialQuestion) {
+  if (question.format === "number") {
+    const digits = answer.trim().replace(/[٠-٩۰-۹]/g, (d) => String(d.charCodeAt(0) % 16))
+    return digits === question.reference
+  }
+  if (question.format === "colors") {
+    return answer.trim().toLowerCase().split(/[;؛]/).map((c) => c.trim()).join("; ") === question.reference
+  }
   const normalized = answer.trim().replace(/[٦۶]/g, "6").replace(/\s*[,،]\s*/g, ",")
   return normalized === question.reference
 }

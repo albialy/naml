@@ -5,12 +5,21 @@ import { apiClient } from "../api/client"
 import { useAuthStore } from "../store/authStore"
 import { DirectionTrial, type TrialGateway } from "../simulation/DirectionTrial"
 
-export function DirectionTrialPage() {
+import { visualQuestions } from "../simulation/visualQuestions"
+import { imageDataUrl } from "../lib/imageAttachments"
+
+export function DirectionTrialPage({ visual = false }: { visual?: boolean }) {
   const user = useAuthStore((s) => s.user)
   const cache = useQueryClient()
   const gateway = useMemo<TrialGateway>(() => ({
-    async ask(prompt) {
-      const { data } = await apiClient.post("/task", { task: prompt, response_detail: "brief" })
+    async ask(prompt, image) {
+      let images: string[] | undefined
+      if (image) {
+        const response = await fetch(image)
+        if (!response.ok || !response.headers.get("content-type")?.startsWith("image/")) throw new Error("تعذر تحميل الصورة")
+        images = [await imageDataUrl(await response.blob())]
+      }
+      const { data } = await apiClient.post("/task", { task: prompt, response_detail: "brief", images })
       void cache.invalidateQueries({ queryKey: ["conversations", user?.id] })
       return { id: data.session_id, conversation: data.conversation_id }
     },
@@ -27,5 +36,6 @@ export function DirectionTrialPage() {
     },
   }), [user?.id, cache])
 
-  return user ? <DirectionTrial key={user.id} storageKey={"naml.direction-trial.v1." + user.id} gateway={gateway} /> : null
+  const key = (visual ? "naml.visual-trial.v1." : "naml.direction-trial.v1.") + user?.id
+  return user ? <DirectionTrial key={key} storageKey={key} questions={visual ? visualQuestions : undefined} gateway={gateway} /> : null
 }

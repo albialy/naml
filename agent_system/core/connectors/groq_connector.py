@@ -38,7 +38,7 @@ class GroqConnector(BaseConnector):
             logger.error(f"Groq connection validation failed: {e} / فشل التحقق من اتصال Groq")
             return False
 
-    def complete(self, system_prompt: str, user_message: str, temperature=None, max_tokens=None) -> str:
+    def complete(self, system_prompt: str, user_message: str | list[dict], temperature=None, max_tokens=None) -> str:
         """Params are OPTIONAL: pass None to omit them from the request.
         Compound systems reject some params with a misleading 413, so web
         researcher calls send only what is strictly needed."""

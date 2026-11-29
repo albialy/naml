@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { directionQuestions, directionsSource, matchesDirectionAnswer } from "./directions"
+import { directionQuestions, directionsSource, matchesDirectionAnswer, type TrialQuestion } from "./directions"
 import "./simulation.css"
 import "./direction-trial.css"
 
@@ -13,22 +13,22 @@ type Attempt = {
   conversation?: string
 }
 export interface TrialGateway {
-  ask(prompt: string): Promise<{ id: string; conversation: string }>
+  ask(prompt: string, image?: string): Promise<{ id: string; conversation: string }>
   read(id: string, signal: AbortSignal): Promise<{ status: Status; answer?: string }>
 }
 
-function verdict(attempt: Attempt) {
+function verdict(attempt: Attempt, questions: TrialQuestion[]) {
   if (attempt.status === "pending") return "قيد التشغيل"
   if (attempt.status === "failed") return "تعذّر إكمالها"
-  const q = directionQuestions.find((q) => q.id === attempt.question)!
+  const q = questions.find((q) => q.id === attempt.question)!
   return matchesDirectionAnswer(attempt.answer!, q) ? "إجابة مطابقة" : "إجابة غير مطابقة"
 }
 
-function readAttempts(key: string): Attempt[] {
+function readAttempts(key: string, questions: TrialQuestion[]): Attempt[] {
   try {
     const stored = JSON.parse(sessionStorage.getItem(key) || "[]")
     return Array.isArray(stored) ? stored.filter((row) =>
-      row && directionQuestions.some((q) => q.id === row.question) &&
+      row && questions.some((q) => q.id === row.question) &&
       typeof row.id === "string" && ["pending", "complete", "failed"].includes(row.status) &&
       (row.status !== "complete" || typeof row.answer === "string") &&
       (!row.conversation || typeof row.conversation === "string")
@@ -38,10 +38,17 @@ function readAttempts(key: string): Attempt[] {
   }
 }
 
-export function DirectionTrial({ storageKey, gateway }: { storageKey: string; gateway?: TrialGateway }) {
-  const [attempts, setAttempts] = useState(() => readAttempts(storageKey))
+export function DirectionTrial({ storageKey, gateway, questions = directionQuestions }: {
+  storageKey: string; gateway?: TrialGateway; questions?: TrialQuestion[];
+}) {
+  const visual = !!questions[0].image
+  const title = visual ? "هل يقرأ نمل تفاصيل الصورة؟" : "هل يتتبّع نمل الاتجاهات بدقة؟"
+  const attribution = visual
+    ? "صور أصلية من Google DeepMind، وترجمة عربية لثلاثة أسئلة من Humanity’s First Exam."
+    : "ترجمة عربية للمجموعة 308 من Humanity’s First Exam، من Google DeepMind."
+  const [attempts, setAttempts] = useState(() => readAttempts(storageKey, questions))
   const [selected, setSelected] = useState(() =>
-    attempts.find((a) => a.status === "pending")?.question || directionQuestions[0].id
+    attempts.find((a) => a.status === "pending")?.question || questions[0].id
   )
   const [draft, setDraft] = useState("")
   const [copyNote, setCopyNote] = useState("")
@@ -49,12 +56,13 @@ export function DirectionTrial({ storageKey, gateway }: { storageKey: string; ga
   const [starting, setStarting] = useState(false)
   const [readError, setReadError] = useState(false)
   const [refresh, setRefresh] = useState(0)
+  const zoom = useRef<HTMLDialogElement>(null)
   const lock = useRef(false)
   const mounted = useRef(false)
-  const question = directionQuestions.find((q) => q.id === selected)!
+  const question = questions.find((q) => q.id === selected)!
   const pending = attempts.find((a) => a.status === "pending")
   const completed = attempts.filter((a) => a.status === "complete")
-  const correct = completed.filter((a) => matchesDirectionAnswer(a.answer!, directionQuestions.find((q) => q.id === a.question)!))
+  const correct = completed.filter((a) => matchesDirectionAnswer(a.answer!, questions.find((q) => q.id === a.question)!))
   const tested = new Set(completed.map((a) => a.question)).size
   const history = attempts.filter((a) => a.question === selected).slice().reverse()
 
@@ -64,10 +72,10 @@ export function DirectionTrial({ storageKey, gateway }: { storageKey: string; ga
 
   useEffect(() => {
     mounted.current = true
-    const recover = () => setAttempts(readAttempts(storageKey))
+    const recover = () => setAttempts(readAttempts(storageKey, questions))
     window.addEventListener(storageKey, recover)
     return () => { mounted.current = false; window.removeEventListener(storageKey, recover) }
-  }, [storageKey])
+  }, [storageKey, questions])
 
   useEffect(() => {
     if (!gateway || !pending) return
@@ -103,14 +111,14 @@ export function DirectionTrial({ storageKey, gateway }: { storageKey: string; ga
     setStarting(true)
     setStartNote("")
     try {
-      const session = await gateway.ask(question.prompt)
+      const session = await gateway.ask(question.prompt, question.image)
       const next: Attempt = { ...session, question: question.id, status: "pending" }
       if (mounted.current) {
         setAttempts((rows) => [...rows, next])
       } else {
         // The chat may finish opening after the user navigates away from this page.
         try {
-          sessionStorage.setItem(storageKey, JSON.stringify([...readAttempts(storageKey), next]))
+          sessionStorage.setItem(storageKey, JSON.stringify([...readAttempts(storageKey, questions), next]))
           window.dispatchEvent(new Event(storageKey))
         } catch { /* The conversation is still available in chat history. */ }
       }
@@ -136,34 +144,46 @@ export function DirectionTrial({ storageKey, gateway }: { storageKey: string; ga
   }
 
   return (
-    <section className="direction-trial" dir="rtl" lang="ar" aria-label="اختبار تتبّع الاتجاهات">
+    <section className="direction-trial" dir="rtl" lang="ar" aria-label={title}>
       <header>
         <p lang="en" dir="ltr">Humanity’s First Exam</p>
-        <h1>هل يتتبّع نمل الاتجاهات بدقة؟</h1>
-        <p>أربع مسائل منشورة عن المهارة نفسها. جرّب كل مسألة في محادثة مستقلة، ثم أعد أي محاولة لترى هل يتكرر النجاح.</p>
+        <h1>{title}</h1>
+        <p>{visual ? "اختر صورة وجرّب سؤالها. بعد الإجابة تقدر تقارن الرد بالمرجع المنشور."
+          : "أربع مسائل منشورة عن المهارة نفسها. جرّب كل مسألة في محادثة مستقلة، ثم أعد أي محاولة لترى هل يتكرر النجاح."}</p>
       </header>
       <section className="dir-card" aria-label="المسائل">
         <nav aria-label="اختر مسألة">
-          {directionQuestions.map((q) => (
+          {questions.map((q) => (
             <button key={q.id} aria-pressed={selected === q.id} onClick={() => select(q.id)}>{q.title}</button>
           ))}
         </nav>
         <h2>{question.title}</h2>
+        {question.image && <>
+          <button type="button" className="dir-zoom" onClick={() => zoom.current?.showModal()} aria-label="تكبير صورة السؤال">
+            <img className="dir-image" src={question.image} alt={"الصورة الأصلية لسؤال " + question.title} />
+          </button>
+          <dialog ref={zoom} aria-label={"صورة " + question.title}>
+            <button type="button" onClick={() => zoom.current?.close()}>إغلاق الصورة</button>
+            <img src={question.image} alt={question.title} />
+          </dialog>
+        </>}
         <p className="dir-prompt">{question.prompt}</p>
         {gateway ? (
           <div className="dir-actions">
             <button className="dir-primary" onClick={ask} disabled={starting || !!pending}>
-              {starting ? "جارٍ فتح المحادثة…" : "شغّل المسألة في محادثة جديدة"}
+              {starting ? "جارٍ فتح المحادثة…" : visual ? "أرسل الصورة والسؤال إلى نمل" : "شغّل المسألة في محادثة جديدة"}
             </button>
           </div>
         ) : (
           <>
             <div className="dir-actions">
               <button className="dir-primary" onClick={copy}>نسخ السؤال</button>
+              {question.image && <a href={question.image} download={question.id + (question.format === "colors" ? ".png" : ".jpg")}>تنزيل الصورة الأصلية</a>}
               <a href="https://naml.onrender.com/" target="_blank" rel="noopener noreferrer">فتح نمل في محادثة جديدة ↗</a>
             </div>
+            {visual && <p>للتجربة اليدوية، نزّل الصورة وانسخ السؤال ثم أرسلهما معًا في محادثة تدعم الصور. ويمكنك كتابة إجابتك هنا لتختبر نفسك.</p>}
             {copyNote && <p role="status">{copyNote}</p>}
-            <label>رد نمل الكامل
+            <label>{visual ? "الإجابة المراد تصحيحها" : "رد نمل الكامل"}
               <textarea value={draft} onChange={(e) => setDraft(e.target.value)} dir="auto"
                 placeholder="الصق الرد كما وصلك، ثم اضغط تصحيح الرد." />
             </label>
@@ -173,7 +193,7 @@ export function DirectionTrial({ storageKey, gateway }: { storageKey: string; ga
         {startNote && <p role="alert">{startNote}</p>}
         {pending && (
           <div className="dir-actions" role="status">
-            <span>{readError ? "تعذرت قراءة حالة المحاولة." : "بانتظار رد نمل…"} {directionQuestions.find((q) => q.id === pending.question)?.title}</span>
+            <span>{readError ? "تعذرت قراءة حالة المحاولة." : "بانتظار رد نمل…"} {questions.find((q) => q.id === pending.question)?.title}</span>
             {readError && <button onClick={() => setRefresh((n) => n + 1)}>أعد جلب الرد</button>}
           </div>
         )}
@@ -182,9 +202,9 @@ export function DirectionTrial({ storageKey, gateway }: { storageKey: string; ga
             <h3>محاولات هذه المسألة</h3>
             {history.map((a, i) => (
               <article key={a.id}>
-                <strong>محاولة {history.length - i} · {verdict(a)}</strong>
+                <strong>محاولة {history.length - i} · {verdict(a, questions)}</strong>
                 {a.status === "complete" && <>
-                  <div>رد نمل <bdi>{a.answer || "رد فارغ"}</bdi></div>
+                  <div>{visual && !gateway ? "الإجابة المدخلة" : "رد نمل"} <bdi>{a.answer || "رد فارغ"}</bdi></div>
                   <div>المرجع <bdi dir="ltr">{question.reference}</bdi></div>
                 </>}
                 {gateway && a.conversation && <a href={"/conversation/" + encodeURIComponent(a.conversation)} target="_blank" rel="noopener noreferrer">افتح المحادثة ↗</a>}
@@ -195,26 +215,27 @@ export function DirectionTrial({ storageKey, gateway }: { storageKey: string; ga
       </section>
       <section className="dir-card dir-score" aria-label="نتيجة التجربة">
         <h2>نتيجة التجربة</h2>
-        <p aria-live="polite">{completed.length ? <>المسائل المجرّبة <b>{tested} / 4</b> · المحاولات المطابقة <b>{correct.length} / {completed.length}</b></> : "تظهر النتيجة بعد أول محاولة مكتملة."}</p>
-        <p>التصحيح يطابق ترتيب الرموز وصيغة الإجابة المطلوبة. تُقبل الفاصلة العربية أو الإنجليزية والمسافات حولها. تدخل المحاولات المكتملة فقط في الحساب. يحتفظ هذا التبويب بسجل المحاولات.</p>
+        <p aria-live="polite">{completed.length ? <>المسائل المجرّبة <b>{tested} / {questions.length}</b> · المحاولات المطابقة <b>{correct.length} / {completed.length}</b></> : "تظهر النتيجة بعد أول محاولة مكتملة."}</p>
+        <p>{visual ? "في أسئلة العدّ تُقبل الأرقام العربية والإنجليزية. في سؤال اللافتة تُطابق الألوان بالترتيب."
+          : "التصحيح يطابق ترتيب الرموز وصيغة الإجابة المطلوبة. تُقبل الفاصلة العربية أو الإنجليزية والمسافات حولها."} تدخل المحاولات المكتملة فقط في الحساب. يحتفظ هذا التبويب بسجل المحاولات.</p>
         {completed.length > 0 && <div><button onClick={() => window.print()}>طباعة التقرير / حفظ PDF</button></div>}
       </section>
-      <footer>ترجمة نمل العربية للمجموعة 308 من اختبار Google DeepMind المنشور. النتيجة تخص محاولاتك هنا.
+      <footer>{attribution} النتيجة تخص محاولاتك هنا.
         <a href={directionsSource} target="_blank" rel="noopener noreferrer">بيانات Kaggle</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>
       </footer>
       {completed.length > 0 && createPortal(
         <div className="simulation-print" dir="rtl" lang="ar">
           <section className="sim-report">
-            <h1>تقرير تتبّع الاتجاهات في نمل</h1>
-            <p>اكتملت {completed.length} محاولة، طابقت {correct.length} منها المرجع. شملت التجربة {tested} من أربع مسائل.</p>
-            <table><thead><tr><th>المسألة</th><th>رد نمل</th><th>المرجع</th><th>الحالة</th></tr></thead>
+            <h1>{visual ? "تقرير أسئلة الصور" : "تقرير تتبّع الاتجاهات في نمل"}</h1>
+            <p>اكتملت {completed.length} محاولة، طابقت {correct.length} منها المرجع. شملت التجربة {tested} من {questions.length} مسائل.</p>
+            <table><thead><tr><th>المسألة</th><th>{visual && !gateway ? "الإجابة المدخلة" : "رد نمل"}</th><th>المرجع</th><th>الحالة</th></tr></thead>
               <tbody>{attempts.map((a) => {
-                const q = directionQuestions.find((q) => q.id === a.question)!
+                const q = questions.find((q) => q.id === a.question)!
                 return <tr key={a.id}><td>{q.title}</td><td><bdi>{a.answer || "—"}</bdi></td>
-                  <td><bdi dir="ltr">{a.status === "complete" ? q.reference : "—"}</bdi></td><td>{verdict(a)}</td></tr>
+                  <td><bdi dir="ltr">{a.status === "complete" ? q.reference : "—"}</bdi></td><td>{verdict(a, questions)}</td></tr>
               })}</tbody>
             </table>
-            <p>ترجمة عربية للمجموعة 308 من Humanity’s First Exam، من Google DeepMind.
+            <p>{attribution}
               {" "}<a href={directionsSource}>بيانات Kaggle</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></p>
           </section>
         </div>, document.body)}

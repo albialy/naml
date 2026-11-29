@@ -12,6 +12,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from agent_system.core import conversation_state as chat
+from agent_system.core.vision import image_key
 
 load_dotenv()
 
@@ -195,6 +196,11 @@ class Database:
                             remaining = [m for m in branch["messages"] if m["role"] == "user"]
                             branch["active_session_id"] = remaining[-1]["session_id"] if remaining else None
                             branch["status"] = "complete"
+                    if data.get("image_ids"):
+                        retained = {digest for b in conversation["branches"].values()
+                                    for m in b["messages"] for digest in m.get("image_ids", [])}
+                        for digest in set(data["image_ids"]) - retained:
+                            self.execute(conn, "DELETE FROM naml_documents WHERE key=?", (image_key(cid, digest),))
                     if any(b["messages"] for b in conversation["branches"].values()):
                         chat.activate(conversation, conversation["branch_id"])
                         conversation["revision"] += 1
@@ -251,7 +257,8 @@ class Database:
             return chat.public(conversation)
 
     def start_turn(self, data, conversation_id=None, project_id=None, *, action="send", message_id=None,
-                   expected_revision=None, branch_id=None, interrupt_session_id=None, reference=None):
+                   expected_revision=None, branch_id=None, interrupt_session_id=None, reference=None,
+                   images=(), image_source=None):
         cid = conversation_id or str(uuid.uuid4())
         key = "conversation:" + cid
         data = copy.deepcopy(data)
@@ -268,8 +275,16 @@ class Database:
                     raise ValueError("هذا الإجراء يحتاج محادثة موجودة")
                 conversation = {"conversation_id": cid, "user_id": data["user_id"], "title": data["task_original"][:100], "created_at": data["created_at"], "updated_at": data["created_at"], "messages": []}
                 chat.initialize(conversation)
+            image_ids = [digest for digest, _ in images]
+            if image_source:
+                source = next((m for m in conversation["messages"] if m["id"] == image_source and m["role"] == "user"), None)
+                if images or action != "send" or not source or not source.get("image_ids"):
+                    raise ValueError("اختر صور رسالة موجودة في هذا المسار أو ارفع صورًا جديدة.")
+                image_ids = source["image_ids"]
             if action in ("edit", "retry"):
                 target = chat.fork(conversation, message_id, action, data["created_at"])
+                if not images:
+                    image_ids = target.get("image_ids", [])
                 if action == "retry":
                     data["task_original"] = target["content"]
                 if reference is None:
@@ -299,6 +314,10 @@ class Database:
             message = {"id": data["session_id"] + ":user", "role": "user", "content": data["task_original"], "session_id": data["session_id"], "created_at": data["created_at"], "response_detail": data.get("response_detail", "auto")}
             if reference:
                 message["reference"] = reference
+            if image_ids:
+                data["image_ids"] = message["image_ids"] = image_ids
+                for digest, url in images:
+                    self._put(conn, image_key(cid, digest), url)
             conversation["messages"].append(message)
             conversation.update(active_session_id=data["session_id"], status="pending", updated_at=now(), revision=conversation["revision"] + 1)
             chat.stash(conversation)

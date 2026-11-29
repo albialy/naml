@@ -1,5 +1,6 @@
 """Customer response contracts. Technical records stay server-side."""
 from agent_system.core.auth.models import UserRole
+from agent_system.core.vision import VISION_FAILURE
 
 FAILURE = "تعذر إكمال الطلب. يمكنك إعادة المحاولة."
 SESSION_FIELDS = ("session_id", "user_id", "conversation_id", "project_id", "branch_id",
@@ -7,7 +8,7 @@ SESSION_FIELDS = ("session_id", "user_id", "conversation_id", "project_id", "bra
 CONVERSATION_FIELDS = ("conversation_id", "user_id", "project_id", "title", "status",
                        "created_at", "updated_at", "active_session_id", "message_count",
                        "revision", "branch_id")
-MESSAGE_FIELDS = ("id", "role", "content", "session_id", "created_at", "status")
+MESSAGE_FIELDS = ("id", "role", "content", "session_id", "created_at", "status", "image_ids")
 SAFE_WARNINGS = {
     "التحليل جزئي: تعذر إكمال بعض الجوانب؛ لا تعتبرها نتائج مؤكدة.",
     "تعذرت مراجعة الصياغة؛ توجد ملاحظات نقد لم تُحسم.",
@@ -32,7 +33,9 @@ def session(data, user):
     if admin(user):
         return {**data, "simulation_suggested": data.get("execution", {}).get("suggest_simulation") is True}
     result = pick(data, SESSION_FIELDS)
-    result["final_synthesis"] = FAILURE if data.get("status") == "failed" else data.get("final_synthesis", "")
+    result["final_synthesis"] = data.get("final_synthesis", "")
+    if data.get("status") == "failed":
+        result["final_synthesis"] = VISION_FAILURE if data.get("image_ids") else FAILURE
     result["simulation_suggested"] = data.get("execution", {}).get("suggest_simulation") is True
     result["warnings"] = warnings(data)
     return result
@@ -40,7 +43,7 @@ def session(data, user):
 def message(data):
     result = pick(data, MESSAGE_FIELDS)
     if data.get("role") == "assistant" and data.get("status") == "failed":
-        result["content"] = FAILURE
+        result["content"] = VISION_FAILURE if data.get("execution", {}).get("route") == "vision" else FAILURE
     if data.get("reference"):
         result["reference"] = pick(data["reference"], ("message_id", "text"))
     result["simulation_suggested"] = data.get("execution", {}).get("suggest_simulation") is True

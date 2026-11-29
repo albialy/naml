@@ -11,6 +11,7 @@ from agent_system.core.storage import get_storage
 from agent_system.core.database import get_database, ConversationBusy
 
 from agent_system.api.presentation import session as present_session
+from agent_system.core.vision import validate_images, VISION_FAILURE
 
 router = APIRouter()
 director = Director()
@@ -30,6 +31,8 @@ class TaskRequest(BaseModel):
     expected_revision: Optional[int] = Field(default=None, ge=0)
     interrupt_session_id: Optional[str] = Field(default=None, max_length=100)
     reference: Optional[Reference] = None
+    images: list[str] = Field(default_factory=list)
+    image_source: Optional[str] = Field(default=None, max_length=100)
 
     @model_validator(mode="after")
     def check_action(self):
@@ -48,7 +51,7 @@ def run_task_background(task: str, memory: SharedMemory):
         runner.run(task, memory)
     except Exception as e:
         memory.status = "failed"
-        memory.final_synthesis = "تعذر إكمال الطلب. يمكنك إعادة المحاولة."
+        memory.final_synthesis = VISION_FAILURE if memory.image_ids else "تعذر إكمال الطلب. يمكنك إعادة المحاولة."
         memory.save_to_file()
 
     saved = get_database().get_session(memory.session_id)
@@ -97,9 +100,11 @@ async def create_task(request: TaskRequest, background_tasks: BackgroundTasks, c
     memory = SharedMemory(task_original=request.task, user_id=current_user.id)
     memory.response_detail = request.response_detail
     try:
+        images = validate_images(request.images)
         saved = get_database().start_turn(memory.to_dict(), request.conversation_id, request.project_id,
             action=request.action, message_id=request.message_id, expected_revision=request.expected_revision,
             branch_id=request.branch_id, interrupt_session_id=request.interrupt_session_id,
+            images=images, image_source=request.image_source,
             reference=request.reference.model_dump() if request.reference else None)
     except KeyError:
         raise HTTPException(status_code=404, detail="المحادثة غير موجودة")
@@ -114,6 +119,7 @@ async def create_task(request: TaskRequest, background_tasks: BackgroundTasks, c
     memory.task_original = saved["task_original"]
     memory.branch_id = saved["branch_id"]
     memory.reference = saved.get("reference")
+    memory.image_ids = saved.get("image_ids", [])
     memory.project_id = saved.get("project_id")
     memory.project_context = saved.get("project_context", "")
     from agent_system.core.projects import model_settings, get_project

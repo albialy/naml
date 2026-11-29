@@ -46,3 +46,9 @@
 .direction-trial .dir-score p:last-child, .direction-trial footer { color: #405e6b; font-size: .875rem; }
 .direction-trial footer { padding: 0 .3rem; }
 .direction-trial footer a { margin-inline-start: .4rem; }
+
+.direction-trial .dir-image { display: block; width: 100%; height: auto; border-radius: .65rem; }
+.direction-trial button.dir-zoom { padding: 0; border: 0; cursor: zoom-in; background: transparent; }
+.direction-trial dialog { margin: auto; max-width: 96vw; max-height: 94vh; padding: .7rem; border: 0; border-radius: .65rem; }
+.direction-trial dialog::backdrop { background: rgb(15 34 45 / 70%); }
+.direction-trial dialog img { display: block; margin-top: .4rem; max-width: 100%; max-height: 80vh; object-fit: contain; }

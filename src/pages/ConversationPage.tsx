@@ -1,3 +1,4 @@
+import { ChatImage } from "../components/ChatImage";
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useLocation } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -17,7 +18,8 @@ function errorMessage(error: any) {
   return typeof detail === 'string' ? detail : detail?.error || 'تعذر تنفيذ الطلب. حاول مرة أخرى.';
 }
 const activeStates = ['pending', 'running', 'synthesizing'];
-type Turn = { task: string; response_detail: ResponseDetail; action?: 'send' | 'edit' | 'retry'; message_id?: string; interrupt_session_id?: string; reference?: {message_id: string; text: string} };
+
+type Turn = { images?: string[]; image_source?: string; task: string; response_detail: ResponseDetail; action?: 'send' | 'edit' | 'retry'; message_id?: string; interrupt_session_id?: string; reference?: {message_id: string; text: string} };
 
 export function ConversationPage() {
   const { id } = useParams<{ id: string }>();
@@ -32,6 +34,7 @@ function ConversationWorkspace({ id }: { id: string }) {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [reference, setReference] = useState<{ message_id: string; text: string } | null>(null);
+  const [imageSource, setImageSource] = useState<string>();
   const [resetKey, setResetKey] = useState(0);
   const [preview, setPreview] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
@@ -49,7 +52,7 @@ function ConversationWorkspace({ id }: { id: string }) {
       ...request, conversation_id: id, branch_id: conversation?.branch_id,
       expected_revision: conversation?.revision,
     }),
-    onSuccess: async () => {setEditing(null);setReference(null);setResetKey(n => n + 1);await refresh();},
+    onSuccess: async () => {setEditing(null);setReference(null);setImageSource(undefined);setResetKey(n => n + 1);await refresh();},
     onError: () => {void refresh();},
   });
   const stop = useMutation({
@@ -61,7 +64,7 @@ function ConversationWorkspace({ id }: { id: string }) {
   });
   const changeBranch = useMutation({
     mutationFn: async (branch_id: string) => apiClient.post('/conversations/' + id + '/branch', {branch_id, revision: conversation?.revision}),
-    onSuccess: async () => {setEditing(null);setReference(null);send.reset();stop.reset();await refresh();},
+    onSuccess: async () => {setEditing(null);setReference(null);setImageSource(undefined);send.reset();stop.reset();await refresh();},
     onError: () => {void refresh();},
   });
   const startExperiment = useStartExperiment(conversation?.project_id);
@@ -75,7 +78,7 @@ function ConversationWorkspace({ id }: { id: string }) {
   // Another tab may change the active branch. Never carry a quote/edit across it.
   const lastBranch = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (lastBranch.current && lastBranch.current !== conversation?.branch_id) {setEditing(null);setReference(null);}
+    if (lastBranch.current && lastBranch.current !== conversation?.branch_id) {setEditing(null);setReference(null);setImageSource(undefined);}
     lastBranch.current = conversation?.branch_id;
   }, [conversation?.branch_id]);
 
@@ -111,6 +114,12 @@ function ConversationWorkspace({ id }: { id: string }) {
             <div className="flex items-center justify-between gap-3 mb-3 text-sm"><span className="font-bold text-sky-700">{message.role === 'user' ? 'أنت' : '🐜 نمل'}</span><time className="text-[11px] muted">{new Date(message.created_at).toLocaleTimeString('ar-SA', {hour:'2-digit',minute:'2-digit'})}</time></div>
             {message.reference && <blockquote className="text-xs border-r-2 border-sky-400 pr-3 mb-3 text-slate-600 whitespace-pre-wrap max-h-28 overflow-auto">{message.reference.text}</blockquote>}
             {message.status === 'failed' && <p className="text-red-700 mb-3 text-sm">تعذر إكمال هذا الرد. يمكنك إعادة المحاولة.</p>}
+            {!!message.image_ids?.length && <div className="my-2">
+              <div className="flex flex-wrap items-center gap-2">{message.image_ids.map((digest, i) =>
+                <ChatImage key={digest + i} conversationId={id} digest={digest} index={i}/>)}</div>
+              {owner && <button type="button" className="text-xs mt-2 text-sky-800" disabled={pending || !!editing}
+                onClick={() => { setImageSource(message.id); bottom.current?.scrollIntoView({block:"end"}); }}>اسأل عن نفس الصور</button>}
+            </div>}
             {editing?.id === message.id ? <form onSubmit={e => {e.preventDefault();if (editing.text.trim()) send.mutate({task: editing.text, response_detail:'auto', action:'edit', message_id:message.id});}} className="space-y-3">
               <textarea aria-label="تعديل الرسالة" autoFocus rows={5} maxLength={20000} className="w-full rounded-xl border p-3 bg-white" value={editing.text} onChange={e => setEditing({...editing, text:e.target.value})}/>
               <p className="text-xs muted">سيُنشأ مسار جديد من هذه الرسالة. المحادثة السابقة محفوظة؛ الإجراءات الخارجية لا تُلغى.</p>
@@ -141,10 +150,12 @@ function ConversationWorkspace({ id }: { id: string }) {
         <div ref={bottom}/>
         {owner && <div className="sticky bottom-0 pt-4 pb-2 bg-[#eff7fc]/95 mt-4 rounded-t-2xl">
           {reference && <div className="p-3 mb-2 bg-sky-50 border border-sky-100 rounded-xl text-sm"><div className="flex justify-between gap-3"><span className="font-bold">النص المقصود</span><button type="button" aria-label="إزالة النص المحدد" onClick={() => setReference(null)}><X size={16}/></button></div><p className="text-xs whitespace-pre-wrap max-h-24 overflow-auto mt-2">{reference.text}</p></div>}
-          <Composer key={id + ':' + conversation.branch_id} draftKey={'naml-draft:' + user?.id + ':' + id + ':' + conversation.branch_id} resetKey={resetKey}
+          {imageSource && <div className="text-sm flex items-center gap-2 mb-2">ستُرفق صور الرسالة المختارة بسؤالك.
+            <button type="button" aria-label="إلغاء اختيار الصور" onClick={() => setImageSource(undefined)}><X size={16}/></button></div>}
+          <Composer usingSavedImages={!!imageSource} key={id + ':' + conversation.branch_id} draftKey={'naml-draft:' + user?.id + ':' + id + ':' + conversation.branch_id} resetKey={resetKey}
             busy={pending || !!editing} running={running} onExperiment={startExperiment}
-            onSend={(task,response_detail) => send.mutate({task,response_detail,...(reference ? {reference} : {})})}
-            onInterrupt={(task,response_detail) => send.mutate({task,response_detail,interrupt_session_id:conversation.active_session_id,...(reference ? {reference} : {})})}
+            onSend={(task,response_detail,images) => send.mutate({task,response_detail,images,image_source:images ? undefined : imageSource,...(reference ? {reference} : {})})}
+            onInterrupt={(task,response_detail,images) => send.mutate({task,response_detail,images,image_source:images ? undefined : imageSource,interrupt_session_id:conversation.active_session_id,...(reference ? {reference} : {})})}
             error={actionError ? errorMessage(actionError) : undefined}/>
           {running && <p className="text-xs muted mt-2 px-2">الإيقاف يمنع متابعة الخطوات وحفظ الرد المتأخر؛ قد يكتمل طلب أُرسل بالفعل إلى مزود النموذج.</p>}
         </div>}

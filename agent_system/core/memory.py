@@ -13,6 +13,7 @@ class SharedMemory:
         self.chat_history = chat_history or []
         self.branch_id = "main"
         self.reference = None
+        self.image_ids = []
         self.project_id = None
         self.project_context = ""
         self.run_settings = None
@@ -65,6 +66,7 @@ class SharedMemory:
             "chat_history": self.chat_history,
             "branch_id": self.branch_id,
             "reference": self.reference,
+            **({"image_ids": self.image_ids} if self.image_ids else {}),
             "project_id": self.project_id,
             "project_context": self.project_context,
             "run_settings": self.run_settings,
