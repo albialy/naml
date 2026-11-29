@@ -265,7 +265,9 @@ function Workspace({ projectId, handoffKey }: { projectId: string | null; handof
       <header className="sim-intro">
         <p>نمل / المحاكاة</p>
         <h1>مساحة التجارب</h1>
-        <p>صف السؤال أو ارفع البيانات، ثم راجع التجربة وشغّلها.</p>
+        <p>صف السؤال أو ارفع البيانات، ثم راجع التجربة وشغّلها.
+          <br /><Link className="sim-link" to="/simulation/directions">اختبر ثبات إجابات نمل في تتبّع الاتجاهات</Link>
+        </p>
       </header>
       <Workbench
         conversationEpoch={conversationEpoch}

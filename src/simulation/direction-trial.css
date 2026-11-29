@@ -1,0 +1,48 @@
+.direction-trial {
+  width: min(100%, 52rem);
+  margin-inline: auto;
+  display: grid;
+  gap: 1rem;
+  color: #14364a;
+  font: inherit;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.direction-trial header, .direction-trial .dir-card {
+  display: grid;
+  gap: .85rem;
+  padding: clamp(1rem, 3vw, 1.8rem);
+  border: 1px solid #cfdee7;
+  border-radius: 1.2rem;
+  background: #fff;
+}
+.direction-trial header { background: #14364a; color: #fff; }
+.direction-trial header [lang="en"] { text-align: right; letter-spacing: .04em; color: #b4e8ed; }
+.direction-trial :is(h1, h2, h3, p) { margin: 0; }
+.direction-trial h1 { font-size: clamp(1.6rem, 4vw, 2.35rem); font-weight: 750; }
+.direction-trial h2 { font-size: 1.2rem; font-weight: 700; }
+.direction-trial h3 { font-size: 1.04rem; font-weight: 700; }
+.direction-trial nav, .direction-trial .dir-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .65rem;
+}
+.direction-trial nav { padding-bottom: .85rem; border-bottom: 1px solid #d8e7eb; }
+.direction-trial button {
+  border-radius: .65rem; padding: .38rem .9rem; font: inherit;
+  color: #16485b; border: 1px solid #a9c6d1; background: #fff; cursor: pointer;
+}
+.direction-trial button[aria-pressed="true"] { background: #e2f2f4; border-color: #347483; font-weight: 700; }
+.direction-trial .dir-primary { color: #fff; background: #126575; border-color: #126575; }
+.direction-trial button:disabled { cursor: default; opacity: .55; }
+.direction-trial a { color: #126375; text-decoration: underline; text-underline-offset: .15em; }
+.direction-trial :is(button, a, textarea):focus-visible { outline: 3px solid #347dce; outline-offset: 3px; }
+.direction-trial .dir-prompt { font-size: 1.06rem; line-height: 2.1; user-select: text; }
+.direction-trial label { display: grid; gap: .35rem; font-weight: 650; }
+.direction-trial textarea {
+  width: 100%; min-height: 5rem; box-sizing: border-box; padding: .6rem;
+  border: 1px solid #aac6d0; border-radius: .6rem; font: inherit; font-weight: 400;
+}
+.direction-trial article { margin-top: .6rem; padding: .75rem; background: #f2f8fa; border-radius: .65rem; }
+.direction-trial article bdi { white-space: pre-wrap; unicode-bidi: isolate; }
+.direction-trial .dir-score p:last-child, .direction-trial footer { color: #405e6b; font-size: .875rem; }
+.direction-trial footer { padding: 0 .3rem; }
+.direction-trial footer a { margin-inline-start: .4rem; }
