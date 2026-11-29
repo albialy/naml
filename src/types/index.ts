@@ -51,6 +51,7 @@ export interface ConversationSummary {
 }
 
 export interface ConversationMessage {
+  image_ids?: string[];
   id: string;
   role: 'user' | 'assistant';
   content: string;

@@ -440,6 +440,33 @@ Check whether the answer satisfies the request and is supported by the evidence.
             raise RuntimeError(response)
         memory.final_synthesis = self._clean_answer(response)
 
+    def _answer_images(self, task, memory):
+        from agent_system.core.database import get_database
+        from agent_system.core.vision import image_key
+        from agent_system.core.worker import _is_error_response
+
+        config = self.get_settings().get("director", {})
+        provider = config.get("provider", "groq")
+        defaults = {"groq": "qwen/qwen3.8-27b", "openrouter": "google/gemini-3-flash-preview"}
+        model = os.getenv(f"NAML_{provider.upper()}_VISION_MODEL") or defaults[provider]
+        connector = self._connector_for({**config, "provider": provider, "model": model})
+        context = memory.conversation_context()
+        prompt = f"Prior conversation and supplied context:\n{context}\n\nCurrent request:\n{task}" if context else task
+        parts = [{"type": "text", "text": prompt}]
+        db = get_database()
+        for digest in memory.image_ids:
+            url = db.get_document(image_key(memory.conversation_id, digest))
+            if not url:
+                raise ValueError("Image is unavailable")
+            parts.append({"type": "image_url", "image_url": {"url": url}})
+        response = memory._runtime.call(connector, "answer",
+            "Answer the user's question using the attached images. If a detail is ambiguous, say so. "
+            "Follow any requested answer format exactly. " + answer_style(memory.response_detail),
+            parts, config.get("temperature", 0.3), config.get("max_tokens", 4096), allow_fallback=False)
+        if _is_error_response(response):
+            raise RuntimeError("Vision provider did not return an answer")
+        memory.final_synthesis = self._clean_answer(response)
+
     def run(self, task: str, memory: SharedMemory):
         settings = self.get_settings()
         policy = policy_for(settings)
@@ -451,7 +478,7 @@ Check whether the answer satisfies the request and is supported by the evidence.
             memory.save_to_file()
             # Adaptive routing is now the default path for every request. Legacy
             # adaptive_routing=False no longer forces seven-stage analysis.
-            strategy = self.choose_strategy(task, memory)
+            strategy = {"route": "vision"} if memory.image_ids else self.choose_strategy(task, memory)
             route = strategy["route"]
             memory.execution.update(route=route, reason=str(strategy.get("reason", ""))[:300],
                                     project_relevant=strategy.get("project_relevant") is True,
@@ -459,7 +486,9 @@ Check whether the answer satisfies the request and is supported by the evidence.
             if memory.response_detail == "auto":
                 memory.response_detail = strategy.get("detail", "auto")
             memory.save_to_file()
-            if route in ("direct", "clarify"):
+            if route == "vision":
+                self._answer_images(task, memory)
+            elif route in ("direct", "clarify"):
                 memory.final_synthesis = self._clean_answer(strategy["answer"]) if route == "direct" else "\n\n".join(strategy["questions"][:2])
             elif route == "single":
                 self._single(task, memory)
@@ -505,7 +534,8 @@ Check whether the answer satisfies the request and is supported by the evidence.
         except Exception as exc:
             memory.status = "failed"
             memory.execution["error_type"] = type(exc).__name__
-            memory.final_synthesis = "تعذر إكمال الطلب. يمكنك إعادة المحاولة."
+            from agent_system.core.vision import VISION_FAILURE
+            memory.final_synthesis = VISION_FAILURE if memory.image_ids else "تعذر إكمال الطلب. يمكنك إعادة المحاولة."
         finally:
             metrics = memory._runtime.summary()
             memory.execution.update(metrics)

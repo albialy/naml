@@ -41,7 +41,7 @@ class OpenRouterConnector(BaseConnector):
             logger.error(f"OpenRouter network error: {e} / خطأ في شبكة OpenRouter")
             return False
 
-    def complete(self, system_prompt: str, user_message: str, temperature: float, max_tokens: int) -> str:
+    def complete(self, system_prompt: str, user_message: str | list[dict], temperature: float, max_tokens: int) -> str:
         self.last_result = {}
         if not self.api_key:
             self.last_result = {"status_code": 401}

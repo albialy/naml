@@ -13,7 +13,7 @@ import { apiClient } from "../api/client";
 import { useAuthStore } from "../store/authStore";
 import { ConversationSummary } from "../types";
 import { Composer, ChatRequest } from "../components/Composer";
-import { Project } from "../types/project";
+import { Project, apiError } from "../types/project";
 import { useStartExperiment } from "../simulation/handoff";
 export function HomePage() {
   const startExperiment = useStartExperiment();
@@ -61,12 +61,12 @@ export function HomePage() {
       <Composer
         onExperiment={startExperiment}
         prefill={hint.startsWith("اكتب") ? undefined : hint}
-        onSend={(task, response_detail) => send.mutate({task, response_detail})}
+        onSend={(task, response_detail, images) => send.mutate({task, response_detail, images})}
         busy={send.isPending}
         placeholder={hint}
         error={
           send.isError
-            ? "تعذر بدء المحادثة. تحقق من الاتصال وحد الاستخدام."
+            ? apiError(send.error)
             : undefined
         }
       />

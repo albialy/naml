@@ -1,4 +1,8 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.responses import JSONResponse
+from agent_system.api.task_body import LimitTaskBody
 from fastapi.middleware.cors import CORSMiddleware
 from agent_system.api.routes import tasks, sessions, auth, admin, settings, conversations, projects
 from agent_system.core.connectors.groq_connector import GroqConnector
@@ -22,6 +26,18 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.add_middleware(LimitTaskBody)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_failure(request: Request, exc: RequestValidationError):
+    if request.url.path.rstrip("/") == "/api/task":
+        # Pydantic can include the entire submitted message (and image bytes) in an error.
+        errors = [{k: row[k] for k in ("loc", "msg", "type")} for row in exc.errors()]
+        return JSONResponse({"detail": errors}, status_code=422)
+    return await request_validation_exception_handler(request, exc)
+
 
 from agent_system.api.routes import browser, simulation
 app.include_router(browser.router)

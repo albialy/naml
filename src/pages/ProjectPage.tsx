@@ -143,7 +143,7 @@ export function ProjectPage() {
       {tab === "chat" && (
         <div className="space-y-7">
           <Composer
-            onSend={(task, response_detail) => send.mutate({task, response_detail})}
+            onSend={(task, response_detail, images) => send.mutate({task, response_detail, images})}
             busy={send.isPending}
             placeholder="ابدأ محادثة جديدة داخل هذا المشروع…"
             error={send.error ? apiError(send.error) : undefined}
