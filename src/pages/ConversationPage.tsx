@@ -34,7 +34,7 @@ function ConversationWorkspace({ id }: { id: string }) {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [reference, setReference] = useState<{ message_id: string; text: string } | null>(null);
-  const [imageSource, setImageSource] = useState<string>();
+  const [chosenImage, setImageSource] = useState<string | null>();
   const [resetKey, setResetKey] = useState(0);
   const [preview, setPreview] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
@@ -71,10 +71,21 @@ function ConversationWorkspace({ id }: { id: string }) {
   const running = activeStates.includes(conversation?.status || '');
   const pending = send.isPending || stop.isPending || changeBranch.isPending;
   const owner = conversation?.user_id === user?.id;
+  const messages = conversation?.messages;
+  const latestUser = messages && [...messages].reverse().find(m => m.role === "user");
+  const imageMessage = chosenImage === undefined ? latestUser : messages?.find(m => m.id === chosenImage);
+  const imageSource = imageMessage?.image_ids?.length ? imageMessage.id : undefined;
+  const latestId = latestUser?.id;
+  const lastHash = useRef("");
   useEffect(() => {
-    if (location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView({block: 'center'});
-    else bottom.current?.scrollIntoView({behavior: 'smooth', block: 'end'});
-  }, [conversation?.messages.length, conversation?.branch_id, location.hash]);
+    if (!latestId) return;
+    if (location.hash && location.hash !== lastHash.current) {
+      document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView({block: "center"});
+    } else {
+      document.getElementById(latestId)?.scrollIntoView({block: "start"});
+    }
+    lastHash.current = location.hash;
+  }, [latestId, location.hash, conversation?.branch_id]);
   // Another tab may change the active branch. Never carry a quote/edit across it.
   const lastBranch = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -89,28 +100,8 @@ function ConversationWorkspace({ id }: { id: string }) {
     try {await navigator.clipboard.writeText(content);setCopiedId(messageId);} catch {setCopiedId(null);}
   };
   const actionError = send.error || stop.error || changeBranch.error;
-  return <div className={`mx-auto w-full pb-4 ${preview ? 'max-w-[1500px]' : 'max-w-4xl'}`}>
-    {conversation.project_id && <Link to={'/projects/' + conversation.project_id} className="block mb-4 text-sm text-sky-700">← العودة إلى مساحة المشروع ولوحته</Link>}
-    <header className="flex items-start justify-between gap-3 mb-5 flex-wrap">
-      <div className="min-w-0"><h1 className="text-xl font-bold break-words">{conversation.title}</h1><p className="text-xs muted mt-2">ناقش، عدّل، وواصل من حيث وصلت.</p></div>
-      <div className="flex gap-3 flex-wrap items-center text-sm text-sky-700">
-        <button type="button" aria-pressed={preview} className="flex gap-1 items-center" onClick={() => setPreview(!preview)}><PanelLeft size={17}/>{preview ? 'إخفاء المعاينة' : 'معاينة العمل'}</button>
-        <button type="button" onClick={()=>startExperiment([...conversation.messages].reverse().find(m=>m.role==="user")?.content||"")}>فتح المحاكاة</button>
-        <Link to="/" className="flex gap-1 items-center"><Plus size={17}/>محادثة جديدة</Link>
-      </div>
-    </header>
-    <div className="flex items-center justify-between gap-3 flex-wrap mb-5 rounded-xl bg-white/60 px-3 py-2 text-sm">
-      <label className="flex items-center gap-2">مسار المحادثة
-        <select aria-label="مسار المحادثة" className="rounded-lg border border-sky-100 bg-white p-1 max-w-48" value={conversation.branch_id || 'main'} disabled={!owner || running || pending} onChange={e => changeBranch.mutate(e.target.value)}>
-          {(conversation.branches || [{id: 'main', label: 'المسار الأصلي'}]).map(b => <option key={b.id} value={b.id}>{b.label}</option>)}
-        </select>
-      </label>
-      <span className="text-xs muted">تعديل رسالة أو إعادة رد يحفظ المسار السابق.</span>
-    </div>
-    <div className={preview ? 'grid xl:grid-cols-2 gap-5 items-start' : ''}>
-      <main className="min-w-0">
-        <div className="space-y-4">
-          {conversation.messages.map((message,index) => <article id={message.id} key={message.id} className={`rounded-2xl p-4 md:p-5 border min-w-0 ${message.role === 'user' ? 'ml-4 md:ml-10 bg-white/60 border-sky-100' : 'bg-[#f7fbfe] border-sky-200/60'}`}>
+  const lastUserIndex = Math.max(0, conversation.messages.findIndex(m => m.id === latestId));
+  const articles = conversation.messages.map((message,index) => <article id={message.id} key={message.id} className={`scroll-mt-3 rounded-2xl p-4 md:p-5 border min-w-0 ${message.role === 'user' ? 'ml-4 md:ml-10 bg-white/60 border-sky-100' : 'bg-[#f7fbfe] border-sky-200/60'}`}>
             <div className="flex items-center justify-between gap-3 mb-3 text-sm"><span className="font-bold text-sky-700">{message.role === 'user' ? 'أنت' : '🐜 نمل'}</span><time className="text-[11px] muted">{new Date(message.created_at).toLocaleTimeString('ar-SA', {hour:'2-digit',minute:'2-digit'})}</time></div>
             {message.reference && <blockquote className="text-xs border-r-2 border-sky-400 pr-3 mb-3 text-slate-600 whitespace-pre-wrap max-h-28 overflow-auto">{message.reference.text}</blockquote>}
             {message.status === 'failed' && <p className="text-red-700 mb-3 text-sm">تعذر إكمال هذا الرد. يمكنك إعادة المحاولة.</p>}
@@ -144,15 +135,40 @@ function ConversationWorkspace({ id }: { id: string }) {
               {message.role === 'assistant' && <ExecutionDetails execution={message.execution}/>}
             </div>}
             {message.warnings?.map((warning, i) => <p key={i} className="text-sm text-amber-800 mt-3">{warning}</p>)}
-          </article>)}
+          </article>);
+  return <div className={`mx-auto w-full pb-4 ${preview ? 'max-w-[1500px]' : 'max-w-4xl'}`}>
+    {conversation.project_id && <Link to={'/projects/' + conversation.project_id} className="block mb-4 text-sm text-sky-700">← العودة إلى مساحة المشروع ولوحته</Link>}
+    <header className="flex items-start justify-between gap-3 mb-5 flex-wrap">
+      <div className="min-w-0"><h1 className="text-xl font-bold break-words">{conversation.title}</h1><p className="text-xs muted mt-2">ناقش، عدّل، وواصل من حيث وصلت.</p></div>
+      <div className="flex gap-3 flex-wrap items-center text-sm text-sky-700">
+        <button type="button" aria-pressed={preview} className="flex gap-1 items-center" onClick={() => setPreview(!preview)}><PanelLeft size={17}/>{preview ? 'إخفاء المعاينة' : 'معاينة العمل'}</button>
+        <button type="button" onClick={()=>startExperiment([...conversation.messages].reverse().find(m=>m.role==="user")?.content||"")}>فتح المحاكاة</button>
+        <Link to="/" className="flex gap-1 items-center"><Plus size={17}/>محادثة جديدة</Link>
+      </div>
+    </header>
+    <div className="flex items-center justify-between gap-3 flex-wrap mb-5 rounded-xl bg-white/60 px-3 py-2 text-sm">
+      <label className="flex items-center gap-2">مسار المحادثة
+        <select aria-label="مسار المحادثة" className="rounded-lg border border-sky-100 bg-white p-1 max-w-48" value={conversation.branch_id || 'main'} disabled={!owner || running || pending} onChange={e => changeBranch.mutate(e.target.value)}>
+          {(conversation.branches || [{id: 'main', label: 'المسار الأصلي'}]).map(b => <option key={b.id} value={b.id}>{b.label}</option>)}
+        </select>
+      </label>
+      <span className="text-xs muted">تعديل رسالة أو إعادة رد يحفظ المسار السابق.</span>
+    </div>
+    <div className={preview ? 'grid xl:grid-cols-2 gap-5 items-start' : ''}>
+      <main className="min-w-0">
+        <div className="space-y-4">
+          {articles.slice(0, lastUserIndex)}
+          <div className="space-y-4 min-h-[calc(100dvh-10rem)]">{articles.slice(lastUserIndex)}</div>
         </div>
         {running && <div className="py-5 flex items-center justify-between gap-3"><p role="status" className="text-sky-700 animate-pulse text-sm">نمل يُعدّ الرد…</p>{owner && <button type="button" disabled={pending} className="flex gap-2 items-center rounded-lg border bg-white px-3 py-2 text-sm" onClick={() => stop.mutate()}><Square size={14}/>{stop.isPending ? 'جارٍ الإيقاف…' : 'إيقاف الرد'}</button>}</div>}
         <div ref={bottom}/>
         {owner && <div className="sticky bottom-0 pt-4 pb-2 bg-[#eff7fc]/95 mt-4 rounded-t-2xl">
           {reference && <div className="p-3 mb-2 bg-sky-50 border border-sky-100 rounded-xl text-sm"><div className="flex justify-between gap-3"><span className="font-bold">النص المقصود</span><button type="button" aria-label="إزالة النص المحدد" onClick={() => setReference(null)}><X size={16}/></button></div><p className="text-xs whitespace-pre-wrap max-h-24 overflow-auto mt-2">{reference.text}</p></div>}
-          {imageSource && <div className="text-sm flex items-center gap-2 mb-2">ستُرفق صور الرسالة المختارة بسؤالك.
-            <button type="button" aria-label="إلغاء اختيار الصور" onClick={() => setImageSource(undefined)}><X size={16}/></button></div>}
-          <Composer usingSavedImages={!!imageSource} key={id + ':' + conversation.branch_id} draftKey={'naml-draft:' + user?.id + ':' + id + ':' + conversation.branch_id} resetKey={resetKey}
+          <Composer savedImagePreview={imageSource && <div className="text-sm flex flex-wrap items-center gap-2 mb-2">
+            <span>صور السؤال التالي</span>
+            {imageMessage?.image_ids?.map((digest,i) => <ChatImage compact key={digest+i} conversationId={id} digest={digest} index={i}/>)}
+            <button type="button" aria-label="إلغاء اختيار الصور" onClick={() => setImageSource(null)}><X size={16}/></button>
+          </div>} key={id + ':' + conversation.branch_id} draftKey={'naml-draft:' + user?.id + ':' + id + ':' + conversation.branch_id} resetKey={resetKey}
             busy={pending || !!editing} running={running} onExperiment={startExperiment}
             onSend={(task,response_detail,images) => send.mutate({task,response_detail,images,image_source:images ? undefined : imageSource,...(reference ? {reference} : {})})}
             onInterrupt={(task,response_detail,images) => send.mutate({task,response_detail,images,image_source:images ? undefined : imageSource,interrupt_session_id:conversation.active_session_id,...(reference ? {reference} : {})})}

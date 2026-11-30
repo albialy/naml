@@ -16,10 +16,10 @@ export function Composer({
   running = false,
   onInterrupt,
   onExperiment,
-  usingSavedImages = false,
+  savedImagePreview,
 }: {
   onSend: (text: string, detail: ResponseDetail, images?: string[]) => void;
-  usingSavedImages?: boolean;
+  savedImagePreview?: React.ReactNode;
   busy?: boolean;
   placeholder?: string;
   error?: string;
@@ -36,10 +36,13 @@ export function Composer({
   const [pictures, setPictures] = useState<{ url: string; size: number; name: string }[]>([]);
   const [reading, setReading] = useState(false);
   const selectedImages = pictures.length ? pictures.map((p) => p.url) : undefined;
-  const visual = !!selectedImages || usingSavedImages;
+  const visual = !!selectedImages || !!savedImagePreview;
+  const [documentFile, setDocumentFile] = useState<File>();
+  const [dragging, setDragging] = useState(false);
+  const pendingRead = useRef(false);
   const previousReset = useRef(resetKey);
   useEffect(() => {
-    if (previousReset.current !== resetKey) { setText(""); setPictures([]); setFileError(""); previousReset.current = resetKey; }
+    if (previousReset.current !== resetKey) { setText(""); setPictures([]); setDocumentFile(undefined); setFileError(""); previousReset.current = resetKey; }
   }, [resetKey]);
   useEffect(() => {
     if (draftKey) { try { sessionStorage.setItem(draftKey, text); } catch { /* Draft storage may be disabled. */ } }
@@ -50,17 +53,78 @@ export function Composer({
   }, [prefill]);
   const [fileError, setFileError] = useState("");
   const file = useRef<HTMLInputElement>(null);
+  const isExperiment = (f: File) => /\.(xlsx|pdf)$/i.test(f.name);
+  async function attach(files: File[], picked = false) {
+    if (!files.length || busy || pendingRead.current) return;
+    setFileError("");
+    const photos = files.filter(f => f.type.startsWith("image/") || /\.(jpe?g|png|webp)$/i.test(f.name));
+    if (photos.length && (photos.length !== files.length || documentFile)) {
+      setFileError("أرفق الصور وحدها أو اختر مستندًا واحدًا."); return;
+    }
+    pendingRead.current = true;
+    setReading(true);
+    try {
+      if (photos.length) {
+        if (photos.some(f => !["image/jpeg", "image/png", "image/webp"].includes(f.type)))
+          throw new Error("اختر صورة JPG أو PNG أو WebP.");
+        const bytes = [...pictures, ...photos].reduce((n, f) => n + f.size, 0);
+        if (pictures.length + photos.length > 3 || bytes > maxImageBytes)
+          throw new Error("يمكن إرفاق ثلاث صور بحد إجمالي ٣ ميغابايت.");
+        const additions = await Promise.all(photos.map(async f => ({url: await imageDataUrl(f), size: f.size, name: f.name})));
+        setPictures(current => [...current, ...additions]);
+        return;
+      }
+      if (files.length !== 1 || documentFile) throw new Error("اختر مستندًا واحدًا في كل مرة.");
+      const f = files[0];
+      if (onExperiment && isExperiment(f)) {
+        if (running || visual) throw new Error("أكمل سؤال الصور أو المحادثة الجارية أولًا.");
+        if (f.size > 4 * 1024 * 1024) throw new Error("حجم ملف المحاكاة يتجاوز ٤ ميغابايت.");
+        if (picked) onExperiment(text.trim(), f); else setDocumentFile(f);
+      } else {
+        if (!/\.(txt|md|csv)$/i.test(f.name) || f.size > 60000)
+          throw new Error("اختر صورة أو مستندًا مدعومًا. حد الملف النصي ٦٠ كيلوبايت.");
+        if (!picked) { setDocumentFile(f); return; }
+        const content = "\n\nمحتوى الملف " + f.name + ":\n" + await f.text();
+        setText(previous => {
+          if ((previous + content).length <= 20000) return previous + content;
+          setFileError("محتوى الملف يتجاوز حد الرسالة."); return previous;
+        });
+      }
+    } catch (error) {
+      setFileError(error instanceof Error ? error.message : "تعذرت قراءة المرفق.");
+    } finally { pendingRead.current = false; setReading(false); }
+  }
+  async function submit() {
+    if (busy || pendingRead.current) return;
+    let question = text.trim();
+    if (documentFile) {
+      if (isExperiment(documentFile) && onExperiment) { onExperiment(question, documentFile); return; }
+      pendingRead.current = true;
+      setReading(true);
+      try { question += "\n\nمحتوى الملف " + documentFile.name + ":\n" + await documentFile.text(); }
+      catch { setFileError("تعذرت قراءة الملف."); return; }
+      finally { pendingRead.current = false; setReading(false); }
+      if (question.length > 20000) { setFileError("محتوى الملف يتجاوز حد الرسالة."); return; }
+    }
+    if (!question) return;
+    if (running && onInterrupt) onInterrupt(question, detail, selectedImages);
+    else if (!running && !documentFile && !visual && onExperiment && requestsSimulation(question)) onExperiment(question);
+    else if (!running) onSend(question, detail, selectedImages);
+  }
   return (
     <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (text.trim() && !busy && !reading) {
-          if (running && onInterrupt) onInterrupt(text.trim(), detail, selectedImages);
-          else if (!running && !visual && onExperiment && requestsSimulation(text)) onExperiment(text.trim());
-          else if (!running) onSend(text.trim(), detail, selectedImages);
-        }
+      onSubmit={e => { e.preventDefault(); void submit(); }}
+      onDragOver={e => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDragging(true); } }}
+      onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false); }}
+      onDrop={e => {
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault(); setDragging(false); void attach(Array.from(e.dataTransfer.files));
       }}
-      className="glass rounded-3xl p-4 md:p-5"
+      onPaste={e => {
+        const files = Array.from(e.clipboardData.files);
+        if (files.length) { e.preventDefault(); void attach(files); }
+      }}
+      className={"glass rounded-3xl p-4 md:p-5 " + (dragging ? "ring-2 ring-sky-500" : "")}
     >
       <textarea
         aria-label="رسالتك"
@@ -73,10 +137,13 @@ export function Composer({
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
             e.preventDefault();
-            if (!e.repeat && text.trim() && !busy && !running) e.currentTarget.form?.requestSubmit();
+            if (!e.repeat && (text.trim() || documentFile) && !busy && !running) e.currentTarget.form?.requestSubmit();
           }
         }}
       />
+      {!pictures.length && savedImagePreview}
+      {documentFile && <div className="flex gap-2 items-center mb-2"><span>{documentFile.name}</span>
+        <button type="button" aria-label="إزالة المستند" disabled={busy || reading} onClick={() => setDocumentFile(undefined)}><X size={16}/></button></div>}
       {pictures.length > 0 && <ul className="flex flex-wrap gap-2 mb-3">
         {pictures.map((p, i) => <li key={i} className="flex items-center gap-1 rounded-lg border border-sky-100 p-1">
           <img src={p.url} alt={p.name} className="w-16 h-12 object-contain" />
@@ -91,52 +158,8 @@ export function Composer({
             type="file"
             accept={".jpg,.jpeg,.png,.webp,.txt,.md,.csv" + (onExperiment ? ",.xlsx,.pdf" : "")}
             className="hidden"
-            onChange={async (e) => {
-              const f = e.target.files?.[0];
-              e.target.value = "";
-              if (!f) return;
-              setFileError("");
-              if (/\.(jpe?g|png|webp)$/i.test(f.name) || f.type.startsWith("image/")) {
-                if (!["image/jpeg", "image/png", "image/webp"].includes(f.type)) {
-                  setFileError("اختر صورة JPG أو PNG أو WebP."); return;
-                }
-                if (pictures.length >= 3 || pictures.reduce((n, p) => n + p.size, f.size) > maxImageBytes) {
-                  setFileError("يمكن إرفاق ثلاث صور بحد إجمالي ٣ ميغابايت."); return;
-                }
-                setReading(true);
-                try {
-                  const url = await imageDataUrl(f);
-                  setPictures((current) => [...current, {url, size: f.size, name: f.name}]);
-                } catch { setFileError("تعذرت قراءة الصورة."); }
-                finally { setReading(false); }
-                return;
-              }
-              if (onExperiment && /\.(xlsx|pdf)$/i.test(f.name)) {
-                if (f.size > 4*1024*1024) {setFileError("حجم ملف المحاكاة يتجاوز ٤ ميغابايت.");return;}
-                if (visual) {setFileError("أكمل سؤال الصور أولًا، ثم افتح ملف المحاكاة.");return;}
-                onExperiment(text.trim(),f);return;
-              }
-              if (!/\.(txt|md|csv)$/i.test(f.name) || f.size > 60000) {
-                setFileError(
-                  "اختر صورة JPG أو PNG أو WebP، أو ملف TXT أو MD أو CSV بحجم أقل من 60 كيلوبايت.",
-                );
-                return;
-              }
-              try {
-                const content = await f.text();
-                setText((previous) => {
-                  const next =
-                    previous + "\n\nمحتوى الملف " + f.name + ":\n" + content;
-                  if (next.length > 20000) {
-                    setFileError("محتوى الملف يتجاوز حد الرسالة: 20000 حرف.");
-                    return previous;
-                  }
-                  return next;
-                });
-              } catch {
-                setFileError("تعذرت قراءة الملف.");
-              }
-            }}
+            multiple
+            onChange={e => { const files = Array.from(e.target.files || []); e.target.value = ""; void attach(files, true); }}
           />
           <Button
             type="button"
@@ -150,7 +173,7 @@ export function Composer({
           <span className="text-xs muted">
             {text.length.toLocaleString("ar")} / ٢٠٬٠٠٠
           </span>
-          {onExperiment && !visual && !running && <button type="button" className="text-xs text-sky-800" disabled={busy} onClick={()=>onExperiment(text.trim())}>فتح كتجربة</button>}
+          {onExperiment && !documentFile && !visual && !running && <button type="button" className="text-xs text-sky-800" disabled={busy} onClick={()=>onExperiment(text.trim())}>فتح كتجربة</button>}
           <select
             aria-label="تفصيل الإجابة"
             className="rounded-xl border border-sky-100 bg-white/80 px-2 py-1 text-sm"
@@ -163,13 +186,13 @@ export function Composer({
             <option value="detailed">تفصيلي</option>
           </select>
         </div>
-        <Button type="submit" disabled={busy || reading || !text.trim()} isLoading={busy}>
+        <Button type="submit" disabled={busy || reading || (!text.trim() && !documentFile)} isLoading={busy}>
           <Send size={17} />
           {busy ? "جارٍ الإرسال" : running ? "إيقاف وإرسال التوجيه" : "إرسال"}
         </Button>
       </div>
       <p className="text-xs muted mt-3">
-        {running ? "اكتب توجيهك، ثم اضغط إيقاف وإرسال التوجيه لاستكمال الحوار به." : "Enter للإرسال · Shift+Enter لسطر جديد · إرفاق صورة للسؤال عنها" + (onExperiment ? " · Excel وPDF للمحاكاة" : "")}
+        {running ? "اكتب توجيهك، ثم اضغط إيقاف وإرسال التوجيه لاستكمال الحوار به." : "Enter للإرسال · Shift+Enter لسطر جديد · اسحب المرفق هنا أو الصقه بـ Ctrl+V" + (onExperiment ? " · Excel وPDF للمحاكاة" : "")}
       </p>
       {(error || fileError) && (
         <p role="alert" className="text-red-700 text-sm mt-3">
