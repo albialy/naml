@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { apiClient } from "../api/client";
 
-export function ChatImage({ conversationId, digest, index }: { conversationId: string; digest: string; index: number }) {
+export function ChatImage({ conversationId, digest, index, compact = false }: { conversationId: string; digest: string; index: number; compact?: boolean }) {
   const [src, setSrc] = useState("");
   const [error, setError] = useState(false);
   useEffect(() => {
@@ -21,6 +21,6 @@ export function ChatImage({ conversationId, digest, index }: { conversationId: s
   }, [conversationId, digest]);
   if (!src) return <span className="text-xs muted">{error ? "تعذر عرض الصورة" : "جارٍ تحميل الصورة…"}</span>;
   return <a href={src} target="_blank" rel="noopener noreferrer">
-    <img src={src} alt={"الصورة المرفقة " + (index + 1)} className="max-w-40 max-h-28 rounded-lg object-contain" />
+    <img src={src} alt={"الصورة المرفقة " + (index + 1)} className={compact ? "w-12 h-10 rounded object-contain" : "max-w-40 max-h-28 rounded-lg object-contain"} />
   </a>;
 }
