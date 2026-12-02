@@ -443,6 +443,7 @@ Check whether the answer satisfies the request and is supported by the evidence.
     def _answer_images(self, task, memory):
         from agent_system.core.database import get_database
         from agent_system.core.vision import image_key
+        from agent_system.core.visual_detail import prepare_detail
         from agent_system.core.worker import _is_error_response
 
         config = self.get_settings().get("director", {})
@@ -459,9 +460,10 @@ Check whether the answer satisfies the request and is supported by the evidence.
             if not url:
                 raise ValueError("Image is unavailable")
             parts.append({"type": "image_url", "image_url": {"url": url}})
+        parts, detail_hint = prepare_detail(task, parts, memory._runtime, connector)
         response = memory._runtime.call(connector, "answer",
             "Answer the user's question using the attached images. If a detail is ambiguous, say so. "
-            "Follow any requested answer format exactly. " + answer_style(memory.response_detail),
+            + detail_hint + "Follow any requested answer format exactly. " + answer_style(memory.response_detail),
             parts, config.get("temperature", 0.3), config.get("max_tokens", 4096), allow_fallback=False)
         if _is_error_response(response):
             raise RuntimeError("Vision provider did not return an answer")
