@@ -409,7 +409,7 @@ Check whether the answer satisfies the request and is supported by the evidence.
             if getattr(connector, "last_result", {}).get("finish_reason") == "length":
                 raise ValueError("truncated routing response")
             result = _extract_json(response)
-            if result.get("route") not in ("clarify", "direct", "single", "research", "team"):
+            if result.get("route") not in ("clarify", "direct", "single", "research", "team", "linear_program"):
                 raise ValueError("unknown route")
             if result["route"] == "clarify" and (not isinstance(result.get("questions"), list) or
                     not result["questions"] or any(not isinstance(q, str) or not q.strip() for q in result["questions"])):
@@ -439,6 +439,32 @@ Check whether the answer satisfies the request and is supported by the evidence.
         if _is_error_response(response):
             raise RuntimeError(response)
         memory.final_synthesis = self._clean_answer(response)
+
+    def _linear_program(self, task, memory):
+        import time
+        from agent_system.core.linear_program import PROMPT, execute, report
+        from agent_system.core.worker import _is_error_response
+
+        settings = self.get_settings()
+        role = policy_for(settings).single_role
+        response = self._invoke(memory, self._role_connector(role), "answer", PROMPT,
+                                memory.conversation_context() + "\nCURRENT REQUEST: " + task,
+                                0.0, role_config(settings, role).get("max_tokens", 4096))
+        if _is_error_response(response):
+            raise RuntimeError("LP formulation provider failed")
+        code = self._clean_answer(response)
+        if code.startswith("QUESTION:") and code[9:].strip():
+            memory.final_synthesis = code[9:].strip()
+            return
+        memory._runtime.check_cancelled()
+        try:
+            model, result = execute(code, memory._runtime.deadline - time.monotonic())
+        except (TypeError, ValueError, SyntaxError, RecursionError, OverflowError):
+            memory.final_synthesis = "تعذّر تحويل الطلب إلى نموذج خطي مستمر صالح للتشغيل. لم تُحسب نتيجة."
+            return
+        memory._runtime.check_cancelled()
+        memory.execution["solver"] = {"engine": "HiGHS", "status": result["status"]}
+        memory.final_synthesis = report(model, result)
 
     def _answer_images(self, task, memory):
         from agent_system.core.database import get_database
@@ -490,6 +516,8 @@ Check whether the answer satisfies the request and is supported by the evidence.
             memory.save_to_file()
             if route == "vision":
                 self._answer_images(task, memory)
+            elif route == "linear_program":
+                self._linear_program(task, memory)
             elif route in ("direct", "clarify"):
                 memory.final_synthesis = self._clean_answer(strategy["answer"]) if route == "direct" else "\n\n".join(strategy["questions"][:2])
             elif route == "single":
