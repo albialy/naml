@@ -1,7 +1,7 @@
 import { useAuthStore } from "../store/authStore";
 import { ExecutionInfo } from "../types";
 
-const routes: Record<string, string> = {direct: "إجابة مباشرة", single: "نموذج واحد", clarify: "استيضاح", research: "بحث بالمصادر", team: "عمل جماعي"};
+const routes: Record<string, string> = {linear_program: "حل برمجة خطية", direct: "إجابة مباشرة", single: "نموذج واحد", clarify: "استيضاح", research: "بحث بالمصادر", team: "عمل جماعي"};
 export function ExecutionDetails({execution: info}: {execution?: ExecutionInfo}) {
   const user = useAuthStore(s => s.user);
   if (user?.role !== "super_admin" || !info?.route) return null;
