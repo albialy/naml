@@ -2,7 +2,7 @@ import { ChatImage } from "../components/ChatImage";
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useLocation } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import ReactMarkdown from 'react-markdown';
+import { AnswerMarkdown } from "../components/AnswerMarkdown";
 import { Copy, Plus, Pencil, RotateCcw, Square, Quote, X, PanelLeft } from 'lucide-react';
 import { apiClient } from '../api/client';
 import { Button } from '../components/ui/Button';
@@ -121,7 +121,7 @@ function ConversationWorkspace({ id }: { id: string }) {
               const article = document.getElementById(message.id);
               if (owner && text && article?.contains(selection?.anchorNode || null) && article.contains(selection?.focusNode || null) && message.content.includes(text)) quote(message.id, text);
             }} className="leading-8 break-words [&_p]:mb-3 [&_h1]:text-2xl [&_h2]:text-xl [&_h3]:font-bold [&_pre]:overflow-auto [&_pre]:bg-slate-100 [&_pre]:p-4 [&_pre]:rounded-xl [&_a]:text-sky-700 [&_ul]:list-disc [&_ul]:pr-5">
-              {message.role === 'user' ? <p className="whitespace-pre-wrap">{message.content}</p> : <ReactMarkdown components={{pre: ({children}) => <details className="my-3"><summary className="cursor-pointer text-sm text-sky-700">عرض الكود</summary><pre dir="ltr" className="text-left text-sm">{children}</pre></details>}}>{message.content}</ReactMarkdown>}
+              {message.role === 'user' ? <p className="whitespace-pre-wrap">{message.content}</p> : <AnswerMarkdown components={{pre: ({children}) => <details className="my-3"><summary className="cursor-pointer text-sm text-sky-700">عرض الكود</summary><pre dir="ltr" className="text-left text-sm">{children}</pre></details>}}>{message.content}</AnswerMarkdown>}
             </div>}
             {message.role === "assistant" && message.simulation_suggested && <button type="button" className="block my-3 rounded-xl bg-sky-100 p-3 text-sm text-sky-800" onClick={()=>startExperiment(conversation.messages.slice(0,index).reverse().find(m=>m.role==="user")?.content||"")}>إعداد تجربة لهذا السؤال</button>}
             {!editing && <div className="flex items-center flex-wrap gap-3 mt-3 text-xs text-sky-700">

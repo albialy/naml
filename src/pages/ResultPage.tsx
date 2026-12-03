@@ -8,7 +8,7 @@ import { Button } from "../components/ui/Button";
 import { Card, CardContent } from "../components/ui/Card";
 import { Badge } from "../components/ui/Badge";
 import { ArrowRight, Copy, CheckCircle2, RotateCcw } from "lucide-react";
-import ReactMarkdown from "react-markdown";
+import { AnswerMarkdown } from "../components/AnswerMarkdown";
 import { motion } from "motion/react";
 
 const LOADING_MESSAGES = [
@@ -170,9 +170,9 @@ export function ResultPage() {
               prose-strong:text-slate-800 prose-strong:font-semibold
               prose-pre:bg-[#edf6fc] prose-pre:border prose-pre:border-[#2A2A2A] prose-pre:rounded-xl"
             >
-              <ReactMarkdown>
+              <AnswerMarkdown>
                 {sessionData?.final_synthesis || "لا توجد نتيجة"}
-              </ReactMarkdown>
+              </AnswerMarkdown>
             </div>
           </CardContent>
         </Card>

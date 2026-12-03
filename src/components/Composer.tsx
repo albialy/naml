@@ -2,6 +2,7 @@ import { useRef, useState, useEffect } from "react";
 import { imageDataUrl, maxImageBytes } from "../lib/imageAttachments";
 import { Paperclip, Send, X } from "lucide-react";
 import { Button } from "./ui/Button";
+import "./Composer.css";
 import { requestsSimulation } from "../simulation/handoff";
 export type ResponseDetail = "auto" | "brief" | "detailed";
 export interface ChatRequest { task: string; response_detail: ResponseDetail; images?: string[] }
@@ -124,23 +125,27 @@ export function Composer({
         const files = Array.from(e.clipboardData.files);
         if (files.length) { e.preventDefault(); void attach(files); }
       }}
-      className={"glass rounded-3xl p-4 md:p-5 " + (dragging ? "ring-2 ring-sky-500" : "")}
+      className={"glass composer-panel rounded-3xl p-4 md:p-5 " + (dragging ? "ring-2 ring-sky-500" : "")}
     >
-      <textarea
-        aria-label="رسالتك"
-        className="w-full min-h-20 max-h-64 resize-y bg-transparent outline-none text-base leading-8"
-        maxLength={20000}
-        placeholder={placeholder}
-        value={text}
-        disabled={busy}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
-            e.preventDefault();
-            if (!e.repeat && (text.trim() || documentFile) && !busy && !running) e.currentTarget.form?.requestSubmit();
-          }
-        }}
-      />
+      <div className="composer-editor">
+        <div className="composer-measure" aria-hidden="true">{text + "\u200b"}</div>
+        <textarea
+          aria-label="رسالتك"
+          rows={2}
+          className="composer-message"
+          maxLength={20000}
+          placeholder={placeholder}
+          value={text}
+          disabled={busy}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+              e.preventDefault();
+              if (!e.repeat && (text.trim() || documentFile) && !busy && !running) e.currentTarget.form?.requestSubmit();
+            }
+          }}
+        />
+      </div>
       {!pictures.length && savedImagePreview}
       {documentFile && <div className="flex gap-2 items-center mb-2"><span>{documentFile.name}</span>
         <button type="button" aria-label="إزالة المستند" disabled={busy || reading} onClick={() => setDocumentFile(undefined)}><X size={16}/></button></div>}
@@ -151,8 +156,8 @@ export function Composer({
             onClick={() => setPictures(pictures.filter((_, n) => n !== i))}><X size={15}/></button>
         </li>)}
       </ul>}
-      <div className="flex justify-between items-center gap-2 border-t border-sky-100 pt-3">
-        <div className="flex items-center gap-2 flex-wrap">
+      <div className="flex flex-wrap justify-between items-center gap-2 border-t border-sky-100 pt-3">
+        <div className="flex min-w-0 flex-1 items-center gap-2 flex-wrap">
           <input
             ref={file}
             type="file"
