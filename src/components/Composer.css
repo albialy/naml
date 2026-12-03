@@ -1,0 +1,49 @@
+.composer-editor {
+  position: relative;
+  min-width: 0;
+  min-height: 4.5rem;
+  max-height: min(24rem, 48vh);
+  max-height: min(24rem, 48dvh);
+  overflow: hidden;
+  margin-bottom: 0.5rem;
+}
+
+.composer-message,
+.composer-measure {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 0.25rem 0.5rem;
+  border: 0;
+  font: inherit;
+  font-size: 1rem;
+  line-height: 2rem;
+  letter-spacing: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+}
+
+/* The mirror also measures wrapped lines and a trailing newline after a paste. */
+.composer-measure {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.composer-message {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  background: transparent;
+  resize: none;
+  overflow-y: auto;
+}
+
+.composer-panel .composer-message:focus-visible {
+  outline: none;
+}
+
+.composer-panel:focus-within {
+  outline: 2px solid #168bd2;
+  outline-offset: 2px;
+}

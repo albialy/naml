@@ -1,0 +1,18 @@
+.answer-markdown { min-width: 0; }
+.answer-markdown .katex, .answer-markdown .katex-display {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.answer-markdown .katex { display: inline-block; }
+.answer-markdown .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-block: 0.4rem;
+}
+.answer-table { overflow-x: auto; margin-block: 0.75rem; }
+.answer-table table { width: 100%; border-collapse: collapse; }
+.answer-table th, .answer-table td {
+  padding: 0.25rem 0.75rem;
+  text-align: start;
+  border-bottom: 1px solid #d7e7ef;
+}
