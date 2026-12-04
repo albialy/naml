@@ -121,7 +121,10 @@ def solve_lp(*, sense, variables, objective, constraints):
 
 
 def execute(code, timeout):
-    m = model_from_code(code)
+    return execute_model(model_from_code(code), timeout)
+
+
+def execute_model(m, timeout):
     if timeout <= 0:
         return m, {"status": "limit"}
     try:

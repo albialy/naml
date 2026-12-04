@@ -1,0 +1,19 @@
+.pc-study { max-width: 64rem; margin: auto; color: #19374b; padding: 1rem; }
+.pc-study h1 { font-size: 1.65rem; font-weight: 700; margin: 1rem 0 .5rem; }
+.pc-study h2, .pc-study figcaption { font-weight: 700; margin-bottom: .65rem; }
+.pc-study section, .pc-study form { background: #fff; border: 1px solid #d2e2eb; border-radius: 1rem; padding: 1.1rem; margin: 1rem 0; }
+.pc-study form, .pc-legend { display: flex; flex-wrap: wrap; align-items: end; gap: 1rem; }
+.pc-study label { display: grid; gap: .35rem; }
+.pc-study input, .pc-study select { border: 1px solid #99adbc; border-radius: .5rem; padding: .4rem; max-width: 100%; }
+.pc-study button { border-radius: .5rem; padding: .5rem 1rem; background: #185778; color: white; }
+.pc-study a, .pc-study summary { color: #165577; cursor: pointer; }
+.pc-table { overflow-x: auto; }
+.pc-study table { width: 100%; border-collapse: collapse; text-align: start; margin-bottom: .7rem; }
+.pc-study th, .pc-study td { text-align: start; border-bottom: 1px solid #e0eaf1; padding: .5rem; }
+.pc-charts { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,19rem),1fr)); gap: 1rem; margin-top: 1rem; }
+.pc-study figure { background: #f4f8fa; border-radius: .75rem; padding: .9rem; min-width: 0; }
+.pc-study svg { width: 100%; display: block; }
+.pc-study svg text { font-size: 13px; fill: #253e50; }
+.pc-bar { margin-top: 1rem; }
+.pc-bar div { display: flex; justify-content: space-between; }
+.pc-legend, .pc-note { font-size: .85rem; margin-bottom: .4rem; }

@@ -40,8 +40,12 @@ def session(data, user):
     result["warnings"] = warnings(data)
     return result
 
+def has_plan(data):
+    return data.get("status") == "complete" and data.get("execution", {}).get("solver", {}).get("status") == "optimal"
+
 def message(data):
     result = pick(data, MESSAGE_FIELDS)
+    result["has_plan"] = has_plan(data)
     if data.get("role") == "assistant" and data.get("status") == "failed":
         result["content"] = VISION_FAILURE if data.get("execution", {}).get("route") == "vision" else FAILURE
     if data.get("reference"):
@@ -52,7 +56,7 @@ def message(data):
 
 def conversation(data, user):
     if admin(user):
-        return {**data, "messages": [{**m, "simulation_suggested": m.get("execution", {}).get("suggest_simulation") is True} for m in data.get("messages", [])]}
+        return {**data, "messages": [{**m, "has_plan": has_plan(m), "simulation_suggested": m.get("execution", {}).get("suggest_simulation") is True} for m in data.get("messages", [])]}
     result = pick(data, CONVERSATION_FIELDS)
     result["messages"] = [message(m) for m in data.get("messages", [])]
     result["branches"] = [pick(b, ("id", "label", "parent_id", "message_count")) for b in data.get("branches", [])]
