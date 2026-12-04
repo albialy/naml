@@ -6,7 +6,7 @@ from agent_system.core.auth.middleware import get_current_user
 from agent_system.core.auth.models import User, UserRole
 from agent_system.core.database import get_database
 from agent_system.core.linear_program import execute_model
-from agent_system.core.plan_comparison import compare, rate_model, saved_plan
+from agent_system.core.plan_comparison import allocation_threshold, compare, rate_model, saved_plan
 
 router = APIRouter(prefix="/api/simulation/plans")
 
@@ -31,7 +31,11 @@ def load_plan(source, user):
     if not plan:
         raise HTTPException(404, "تعذّر استرجاع الخطة من هذا الرد.")
     run = session["execution"]
-    return run.get("lp_baseline", plan), run.get("lp_comparison")
+    comparison = run.get("lp_comparison")
+    if comparison and "decision" not in comparison:
+        # Old chat results already store the solved model and its selected variable.
+        comparison = {**comparison, "decision": allocation_threshold(plan["model"], comparison["variable"])}
+    return run.get("lp_baseline", plan), comparison
 
 
 class RateChange(BaseModel):

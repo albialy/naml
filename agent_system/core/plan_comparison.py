@@ -2,6 +2,7 @@
 import ast
 import math
 import re
+from fractions import Fraction
 
 from agent_system.core.linear_program import model_from_code, number, validate
 
@@ -10,7 +11,9 @@ RATE_PROMPT = """
 For a follow-up changing just one objective coefficient of the saved plan, return
 change_rate(variable="exact saved variable name", rate=3), using the requested numeric rate.
 The runtime retains all constraints, solves again, compares the two fixed plans at the
-new rate and calculates their break-even rate. The numeric example is only syntax.
+new rate and calculates their break-even rate. To ask when the optimal allocation changes
+without supplying a new coefficient, emit change_rate(variable="exact saved variable name")
+and omit rate. If the variable is ambiguous, ask which one. The numeric example is only syntax.
 For a new problem or changes to constraints, return the full solve_lp expression.
 """
 
@@ -58,10 +61,71 @@ def parse_rate_change(code, plan):
     expr = ast.parse(code.strip(), mode="eval").body
     if not isinstance(expr, ast.Call) or not isinstance(expr.func, ast.Name) or expr.func.id != "change_rate":
         raise ValueError("expected change_rate")
-    if expr.args or len(expr.keywords) != 2 or {kw.arg for kw in expr.keywords} != {"variable", "rate"}:
-        raise ValueError("expected variable and rate")
+    keys = {kw.arg for kw in expr.keywords}
+    if expr.args or len(keys) != len(expr.keywords) or keys not in ({"variable"}, {"variable", "rate"}):
+        raise ValueError("expected variable and optional rate")
     args = {kw.arg: ast.literal_eval(kw.value) for kw in expr.keywords}
+    if "rate" not in args:
+        names = [row[0] for row in plan["model"]["variables"]]
+        args["rate"] = plan["model"]["objective"][names.index(args["variable"])]
     return rate_model(plan, **args), args["variable"]
+
+
+def allocation_threshold(model, variable):
+    """Two activities sharing one resource. Exchange equal resource amounts at the margin."""
+    variables = model["variables"]
+    names = [row[0] for row in variables]
+    if (model["sense"] != "max" or len(names) != 2 or variable not in names
+            or len(model["constraints"]) != 1):
+        return None
+    _, weights, relation, capacity = model["constraints"][0]
+    i = names.index(variable)
+    j = 1 - i
+    other_rate = model["objective"][j]
+    if (relation not in ("<=", "==") or min(weights) <= 0 or other_rate <= 0
+            or model["objective"][i] < 0 or any(lo is None or lo < 0 for _, lo, _ in variables)):
+        return None
+
+    # Work in resource units. At any positive rate an optimum uses the
+    # maximum feasible total. At zero at least one such optimum still exists.
+    w = [Fraction(str(value)) for value in weights]
+    budget = Fraction(str(capacity))
+    lower = [Fraction(str(lo)) * a for (_, lo, _), a in zip(variables, w)]
+    upper = [budget if hi is None else Fraction(str(hi)) * a for (_, _, hi), a in zip(variables, w)]
+    total = min(budget, sum(upper))
+    if sum(lower) > total or (relation == "==" and total != budget):
+        return None
+    least = max(lower[i], total - upper[j])
+    most = min(upper[i], total - lower[j])
+    if least >= most:
+        return None  # No exchange is possible on the efficient edge.
+
+    other = Fraction(str(other_rate))
+    threshold = other * w[i] / w[j]
+
+    def endpoint(resource):
+        values = [0.0, 0.0]
+        values[i] = float(resource / w[i])
+        values[j] = float((total - resource) / w[j])
+        return dict(values=values, slope=values[i], intercept=float(other * (total-resource) / w[j]))
+
+    try:
+        result = dict(rate=float(threshold), below=endpoint(least), above=endpoint(most), names=names)
+    except OverflowError:
+        return None
+    return result
+
+
+def threshold_report(variable, decision):
+    fmt = lambda value: format(value, ",.10g")
+    def allocation(side):
+        return "، ".join(f"{name} = {fmt(v)}" for name, v in zip(decision["names"], decision[side]["values"]))
+    return [
+        f"**عتبة تغيّر التوزيع الأمثل** عند معدل {variable} = {fmt(decision['rate'])}.",
+        f"- تحت العتبة (للمعدلات غير السالبة): {allocation('below')}.",
+        f"- فوق العتبة: {allocation('above')}.",
+        "- عند العتبة يعطي التوزيعان وأي مزيج بينهما نفس القيمة المثلى.",
+    ]
 
 
 def compare(previous, model, values, variable=None):
@@ -89,6 +153,7 @@ def compare(previous, model, values, variable=None):
     crossing = offset / slope_difference if slope_difference != 0 else None
     return dict(variable=variable, rate=rate, original_rate=old["objective"][index],
                 baseline=baseline, alternative=alternative, difference=difference,
+                decision=allocation_threshold(current, variable),
                 crossing=crossing, identical=slope_difference == 0 and offset == 0)
 
 
@@ -104,4 +169,8 @@ def comparison_report(data):
         lines.append("- تتساوى هاتان الخطتان عند كل قيمة للمعدل.")
     else:
         lines.append("- لا توجد نقطة تعادل بين هاتين الخطتين عند تغيير هذا المعدل وحده.")
+    if data.get("decision"):
+        lines.extend(["", *threshold_report(data["variable"], data["decision"])])
+    else:
+        lines.append("لم يُحسب نطاق تغيّر التوزيع الأمثل لهذا النموذج.")
     return "\n".join(lines)

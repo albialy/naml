@@ -60,7 +60,7 @@ Return ONLY JSON with this schema:
  "answer":"","questions":[],"detail":"auto|brief|detailed","review_required":false,
  "project_relevant":false,"suggest_simulation":false}
 
-linear_program: choose for actually solving continuous linear minimization or maximization with constraints, including follow-ups that change a coefficient, capacity or bound. Use it even when implementation code or a review is requested. Consult the conversation for short what-if requests. For explicitly integer, binary, nonlinear or simulation models use another appropriate route. Never calculate a claimed solver result in the routing call.
+linear_program: choose for actually solving continuous linear minimization or maximization with constraints, including follow-ups that change a coefficient, capacity or bound, or ask at which rate the optimal allocation switches. Use it even when implementation code or a review is requested. Consult the conversation for short what-if requests. For explicitly integer, binary, nonlinear or simulation models use another appropriate route. Never calculate a claimed solver result in the routing call.
 
 direct: stable, low-risk factual questions, greetings, simple calculations, translations,
 or short self-contained edits. Put the complete concise answer in answer in THIS call.

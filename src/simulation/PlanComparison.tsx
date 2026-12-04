@@ -15,7 +15,10 @@ type Plan = {
   values: number[]
 }
 type Line = { values: number[]; slope: number; intercept: number; score: number }
+type AllocationLine = Pick<Line, "slope" | "intercept" | "values">
+type Decision = {rate: number; names: string[]; below: AllocationLine; above: AllocationLine}
 type Comparison = {
+  decision?: Decision | null
   variable: string; rate: number; original_rate: number
   baseline: Line; alternative: Line; difference: number; crossing: number | null; identical: boolean
 }
@@ -38,19 +41,22 @@ function Scores({ data, unit }: { data: Comparison; unit: string }) {
 }
 
 function Sensitivity({ data, unit }: { data: Comparison; unit: string }) {
-  const rates = [data.original_rate, data.rate, ...(data.crossing === null ? [] : [data.crossing])]
+  const decision = data.decision
+  const crossing = decision?.rate ?? data.crossing
+  const lines = decision ? [decision.below, decision.above] : [data.baseline, data.alternative]
+  const labels = decision ? lines.map(line => decision.names.map((name, i) =>
+    `${name} ${fmt(line.values[i])}`).join("، ")) : names
+  const rates = [data.original_rate, data.rate, ...(crossing === null ? [] : [crossing])]
   const low = Math.min(...rates), high = Math.max(...rates)
   const pad = (high - low || Math.max(1, Math.abs(high))) * 0.3
-  const left = low - pad, right = high + pad
-  const lines = [data.baseline, data.alternative]
-  const at = (line: Line, rate: number) => line.slope * rate + line.intercept
+  const left = decision ? Math.max(0, low - pad) : low - pad, right = high + pad
+  const at = (line: AllocationLine, rate: number) => line.slope * rate + line.intercept
   const ends = lines.flatMap(line => [at(line, left), at(line, right)])
   const bottom = Math.min(...ends), top = Math.max(...ends)
   const x = (v: number) => 70 + (v - left) / (right - left) * 380
   const y = (v: number) => top === bottom ? 86 : 147 - (v - bottom) / (top - bottom) * 112
-  const crossing = data.crossing
-  return <figure><figcaption>أثر معدّل {data.variable} على الخطتين</figcaption>
-    <p className="pc-note">{unit || "قيمة الهدف"} عند تثبيت توزيع كل خطة وتغيير المعدّل وحده.</p>
+  return <figure><figcaption>{decision ? `متى يتغيّر التوزيع الأمثل عند تغيير معدل ${data.variable}؟` : `أثر معدّل ${data.variable} على الخطتين`}</figcaption>
+    <p className="pc-note">{unit || "قيمة الهدف"} عند تغيير معدل {data.variable} وثبات بقية المدخلات.</p>
     <svg viewBox="0 0 490 188" role="img" aria-label={`مقارنة الخطتين على نطاق المعدل من ${fmt(left)} إلى ${fmt(right)}`} direction="ltr">
       <path d="M70 26 V153 H450" fill="none" stroke="#8b9ca9" />
       {[left, right].map(v => <text key={v} x={x(v)} y="178" textAnchor="middle">{fmt(v)}</text>)}
@@ -62,8 +68,14 @@ function Sensitivity({ data, unit }: { data: Comparison; unit: string }) {
         <text x={x(crossing)} y="172" textAnchor="middle">{fmt(crossing)}</text>
       </g>}
     </svg>
-    <div className="pc-legend">{names.map((name,i) => <span key={name} style={{color:colors[i]}}>{i ? "┄" : "━"} {name}</span>)}</div>
-    <p>{crossing !== null ? `تتساوى الخطتان عند معدل ${fmt(crossing)}.` : data.identical ? "تتساوى الخطتان عند كل معدل." : "لا توجد نقطة تعادل لهاتين الخطتين."}</p>
+    <div className="pc-legend">{labels.map((name,i) => <span key={name} style={{color:colors[i]}}>{i ? "┄" : "━"} {name}</span>)}</div>
+    {decision && <div className="pc-rules">
+      <p><strong>عتبة تغيير التوزيع {fmt(decision.rate)}</strong>{unit && " تأكيدات اهتمام في الساعة"}.</p>
+      <p>تحت العتبة، التوزيع الأمثل {labels[0]}.</p>
+      <p>فوق العتبة، التوزيع الأمثل {labels[1]}.</p>
+      <p>عند العتبة يعطي التوزيعان وأي مزيج بينهما نفس القيمة المثلى ({fmt(at(lines[0], decision.rate))}).</p>
+    </div>}
+    {!decision && <p>{crossing !== null ? `تتساوى الخطتان عند معدل ${fmt(crossing)}.` : data.identical ? "تتساوى الخطتان عند كل معدل." : "لا توجد نقطة تعادل لهاتين الخطتين."}</p>}
   </figure>
 }
 
@@ -92,6 +104,8 @@ function StudyBody({ study, staffing, apply }: { study: Study; staffing: boolean
     </form>
     {comparison && <section><h2>نتيجة تغيير معدل {comparison.variable} إلى {fmt(comparison.rate)}</h2>
       <p>الفرق بين الخطتين بالمعدل الجديد <strong>{fmt(comparison.difference)}</strong> {staffing && "تأكيد اهتمام متوقع"}.</p>
+      {comparison.decision && comparison.baseline.values.every((v,i) => v === comparison.alternative.values[i]) &&
+        <p>الفرق صفر لأن التوزيع السابق يظل أمثل عند هذا المعدّل.</p>}
       <p>التوزيع الجديد {model.variables.map(([name],i)=>`${name} (${fmt(comparison.alternative.values[i])})`).join("، ")}.</p>
       <div className="pc-charts"><Scores data={comparison} unit={staffing ? "تأكيدًا متوقعًا" : ""} /><Sensitivity data={comparison} unit={staffing ? "تأكيدات الاهتمام المتوقعة" : ""} /></div>
     </section>}
