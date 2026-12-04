@@ -1,3 +1,4 @@
+import { PlanComparisonPage } from "./simulation/PlanComparison";
 import { SimulationPage } from "./pages/SimulationPage";
 import { DirectionTrialPage } from "./pages/DirectionTrialPage";
 import { BrowserPage } from "./pages/BrowserPage";
@@ -36,6 +37,7 @@ export default function App() {
             <Route path="/conversation/:id" element={<ConversationPage />} />
             <Route path="/history" element={<HistoryPage />} />
             <Route path="/simulation" element={<SimulationPage />} />
+            <Route path="/simulation/plans/:source" element={<PlanComparisonPage />} />
             <Route path="/simulation/vision" element={<DirectionTrialPage visual />} />
             <Route path="/simulation/directions" element={<DirectionTrialPage />} />
             <Route path="/browser" element={<BrowserPage />} />

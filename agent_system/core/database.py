@@ -309,7 +309,14 @@ class Database:
                 from agent_system.core.projects import project_context
                 data["project_context"] = project_context(project)
             data["project_id"] = project_id
-            history = [{"role": m["role"], "content": m["content"]} for m in conversation["messages"] if m.get("status") not in ("failed", "cancelled")]
+            history = []
+            for msg in conversation["messages"]:
+                if msg.get("status") in ("failed", "cancelled"):
+                    continue
+                item = {"role": msg["role"], "content": msg["content"]}
+                if msg.get("role") == "assistant" and msg.get("execution", {}).get("solver"):
+                    item["lp_session_id"] = msg.get("session_id")
+                history.append(item)
             data.update(conversation_id=cid, branch_id=conversation["branch_id"], chat_history=history[-40:])
             message = {"id": data["session_id"] + ":user", "role": "user", "content": data["task_original"], "session_id": data["session_id"], "created_at": data["created_at"], "response_detail": data.get("response_detail", "auto")}
             if reference:

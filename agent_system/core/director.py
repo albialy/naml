@@ -442,12 +442,25 @@ Check whether the answer satisfies the request and is supported by the evidence.
 
     def _linear_program(self, task, memory):
         import time
-        from agent_system.core.linear_program import PROMPT, execute, report
+        from agent_system.core.linear_program import PROMPT, execute, execute_model, report
+        from agent_system.core.plan_comparison import RATE_PROMPT, compare, comparison_report, parse_rate_change, saved_plan
+        from agent_system.core.database import get_database
+
+        previous = None
+        prior_id = next((m["lp_session_id"] for m in reversed(memory.chat_history) if m.get("lp_session_id")), None)
+        if prior_id:
+            session = get_database().get_session(prior_id) or {}
+            if session.get("user_id") == memory.user_id and session.get("conversation_id") == memory.conversation_id:
+                previous = saved_plan(session)
+        prompt = PROMPT
+        if previous:
+            names = [row[0] for row in previous["model"]["variables"]]
+            prompt += RATE_PROMPT + "\nSaved variable names: " + json.dumps(names, ensure_ascii=False)
         from agent_system.core.worker import _is_error_response
 
         settings = self.get_settings()
         role = policy_for(settings).single_role
-        response = self._invoke(memory, self._role_connector(role), "answer", PROMPT,
+        response = self._invoke(memory, self._role_connector(role), "answer", prompt,
                                 memory.conversation_context() + "\nCURRENT REQUEST: " + task,
                                 0.0, role_config(settings, role).get("max_tokens", 4096))
         if _is_error_response(response):
@@ -458,13 +471,26 @@ Check whether the answer satisfies the request and is supported by the evidence.
             return
         memory._runtime.check_cancelled()
         try:
-            model, result = execute(code, memory._runtime.deadline - time.monotonic())
+            remaining = memory._runtime.deadline - time.monotonic()
+            variable = None
+            if previous and code.strip().startswith("change_rate"):
+                model, variable = parse_rate_change(code, previous)
+                model, result = execute_model(model, remaining)
+            else:
+                model, result = execute(code, remaining)
         except (TypeError, ValueError, SyntaxError, RecursionError, OverflowError):
             memory.final_synthesis = "تعذّر تحويل الطلب إلى نموذج خطي مستمر صالح للتشغيل. لم تُحسب نتيجة."
             return
         memory._runtime.check_cancelled()
         memory.execution["solver"] = {"engine": "HiGHS", "status": result["status"]}
         memory.final_synthesis = report(model, result)
+        if result["status"] == "optimal":
+            memory.execution["lp_plan"] = {"model": model, "values": result["values"]}
+            comparison = compare(previous, model, result["values"], variable) if previous else None
+            if comparison:
+                memory.execution["lp_baseline"] = previous
+                memory.execution["lp_comparison"] = comparison
+                memory.final_synthesis = comparison_report(comparison) + "\n\n" + memory.final_synthesis
 
     def _answer_images(self, task, memory):
         from agent_system.core.database import get_database

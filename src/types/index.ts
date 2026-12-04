@@ -51,6 +51,7 @@ export interface ConversationSummary {
 }
 
 export interface ConversationMessage {
+  has_plan?: boolean;
   image_ids?: string[];
   id: string;
   role: 'user' | 'assistant';

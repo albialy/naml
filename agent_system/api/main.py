@@ -39,9 +39,10 @@ async def validation_failure(request: Request, exc: RequestValidationError):
     return await request_validation_exception_handler(request, exc)
 
 
-from agent_system.api.routes import browser, simulation
+from agent_system.api.routes import browser, plan_comparisons, simulation
 app.include_router(browser.router)
 app.include_router(simulation.router)
+app.include_router(plan_comparisons.router)
 app.include_router(auth.router)
 app.include_router(admin.router)
 app.include_router(settings.router)
