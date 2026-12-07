@@ -4,6 +4,7 @@ from typing import Optional, Dict, Any
 from agent_system.core.auth.models import User
 from agent_system.core.auth.middleware import require_super_admin
 from agent_system.core.settings_manager import settings_manager, AVAILABLE_MODELS
+from agent_system.core.connectors.nvidia_connector import NvidiaConnector
 from agent_system.core.connectors.groq_connector import GroqConnector
 from agent_system.core.connectors.openrouter_connector import OpenRouterConnector
 import time
@@ -43,7 +44,8 @@ async def get_settings(current_user: User = Depends(require_super_admin)):
     for role, config in settings.get("workers", {}).items():
         config["role_card"] = card_for(config, role)
     return {**settings, "source_status": {"groq": bool(os.getenv("GROQ_API_KEY")),
-                                          "openrouter": bool(os.getenv("OPENROUTER_API_KEY"))}}
+                                          "openrouter": bool(os.getenv("OPENROUTER_API_KEY")),
+                                          "nvidia": bool(os.getenv("NVIDIA_API_KEY"))}}
 
 @router.put("/api/settings/execution")
 def update_execution(config: ExecutionPolicy, current_user: User = Depends(require_super_admin)):
@@ -101,13 +103,15 @@ async def get_available_models(current_user: User = Depends(require_super_admin)
     return AVAILABLE_MODELS
 
 @router.get("/api/settings/test-connection/{provider}")
-async def test_connection(provider: str, current_user: User = Depends(require_super_admin)):
-    if provider not in ["groq", "openrouter"]:
+def test_connection(provider: str, current_user: User = Depends(require_super_admin)):
+    if provider not in AVAILABLE_MODELS:
         raise HTTPException(status_code=400, detail={"error": "Unknown provider", "code": "UNKNOWN_PROVIDER"})
         
     connector = None
     if provider == "groq":
         connector = GroqConnector()
+    elif provider == "nvidia":
+        connector = NvidiaConnector()
     else:
         connector = OpenRouterConnector()
         
@@ -126,7 +130,7 @@ async def restore_settings(history_index: int, current_user: User = Depends(requ
 
 @router.get('/api/settings/catalog/{provider}')
 def live_catalog(provider:str,current_user:User=Depends(require_super_admin)):
-    if provider not in ('groq','openrouter'):raise HTTPException(400,detail='مزود غير معروف')
+    if provider not in AVAILABLE_MODELS:raise HTTPException(400,detail='مزود غير معروف')
     from agent_system.core.model_catalog import catalog
     try:return {'provider':provider,'models':catalog(provider)}
     except ValueError as e:raise HTTPException(400,detail=str(e))

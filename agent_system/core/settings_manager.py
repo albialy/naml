@@ -7,10 +7,13 @@ from agent_system.core.role_cards import RoleCard
 from pydantic import ValidationError
 import re
 
+from agent_system.core.connectors.nvidia_connector import ULTRA
+
 # Offline suggestions only; live catalog is fetched on explicit refresh.
 AVAILABLE_MODELS = {
     "groq": ["openai/gpt-oss-120b", "openai/gpt-oss-20b"],
     "openrouter": [],
+    "nvidia": [ULTRA],
 }
 
 

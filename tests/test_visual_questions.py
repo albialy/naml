@@ -114,7 +114,7 @@ def test_validation_and_body_limits(client, headers):
     assert client.post("/api/task", headers=headers, content=b" " * (5 * 1024 * 1024 + 1)).status_code == 413
 
 
-@pytest.mark.parametrize("provider", ["groq", "openrouter"])
+@pytest.mark.parametrize("provider", ["groq", "openrouter", "nvidia"])
 def test_provider_receives_selected_visual_model_and_native_content(client, headers, monkeypatch, provider):
     from agent_system.core.connectors.groq_connector import GroqConnector
     from agent_system.core.connectors.openrouter_connector import OpenRouterConnector
@@ -122,12 +122,13 @@ def test_provider_receives_selected_visual_model_and_native_content(client, head
     config = settings_manager.get_settings()
     config["director"]["provider"] = provider
     monkeypatch.setattr(Director, "get_settings", lambda self: config)
-    monkeypatch.setenv(f"NAML_{provider.upper()}_VISION_MODEL", "selected-vision")
+    vision_provider = "groq" if provider == "nvidia" else provider
+    monkeypatch.setenv(f"NAML_{vision_provider.upper()}_VISION_MODEL", "selected-vision")
     sent = []
     def capture(self, system_prompt, user_message, temperature, max_tokens):
         sent.append((self.model_name, user_message))
         return "7"
-    monkeypatch.setattr(GroqConnector if provider == "groq" else OpenRouterConnector, "complete", capture)
+    monkeypatch.setattr(GroqConnector if vision_provider == "groq" else OpenRouterConnector, "complete", capture)
     src = picture("orange", "WEBP")
     answer = client.post("/api/task", headers=headers, json={"task":"inspect this", "images":[src]}).json()
     status = client.get("/api/task/" + answer["session_id"] + "/status", headers=headers).json()

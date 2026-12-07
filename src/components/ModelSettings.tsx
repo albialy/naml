@@ -40,6 +40,7 @@ export function ModelSettings({
           >
             <option value="groq">Groq</option>
             <option value="openrouter">OpenRouter</option>
+            <option value="nvidia">NVIDIA</option>
           </select>
         </label>
         <label className="text-sm space-y-2">
