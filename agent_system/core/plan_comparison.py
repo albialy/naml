@@ -71,27 +71,56 @@ def parse_rate_change(code, plan):
     return rate_model(plan, **args), args["variable"]
 
 
+def resource_region(model):
+    """Extract one shared constraint and intersect all single-variable limits."""
+    shared = None
+    bounds = [[None if v is None else Fraction(str(v)) for v in row[1:]]
+              for row in model["variables"]]
+    for _, coefficients, relation, rhs in model["constraints"]:
+        active = [i for i, coefficient in enumerate(coefficients) if coefficient != 0]
+        if len(active) == 1:
+            i = active[0]
+            coefficient = Fraction(str(coefficients[i]))
+            limit = Fraction(str(rhs)) / coefficient
+            if coefficient < 0:
+                relation = {"<=": ">=", ">=": "<=", "==": "=="}[relation]
+            lo, hi = bounds[i]
+            if relation in (">=", "=="):
+                bounds[i][0] = limit if lo is None else max(lo, limit)
+            if relation in ("<=", "=="):
+                bounds[i][1] = limit if hi is None else min(hi, limit)
+        elif len(active) == 2 and shared is None:
+            shared = (coefficients, relation, rhs)
+        else:
+            return None
+    if shared is None or any(lo is not None and hi is not None and lo > hi for lo, hi in bounds):
+        return None
+    return shared, bounds
+
+
 def allocation_threshold(model, variable):
     """Two activities sharing one resource. Exchange equal resource amounts at the margin."""
     variables = model["variables"]
     names = [row[0] for row in variables]
-    if (model["sense"] != "max" or len(names) != 2 or variable not in names
-            or len(model["constraints"]) != 1):
+    if (model["sense"] != "max" or len(names) != 2 or variable not in names):
         return None
-    _, weights, relation, capacity = model["constraints"][0]
+    region = resource_region(model)
+    if region is None:
+        return None
+    (weights, relation, capacity), bounds = region
     i = names.index(variable)
     j = 1 - i
     other_rate = model["objective"][j]
     if (relation not in ("<=", "==") or min(weights) <= 0 or other_rate <= 0
-            or model["objective"][i] < 0 or any(lo is None or lo < 0 for _, lo, _ in variables)):
+            or model["objective"][i] < 0 or any(lo is None or lo < 0 for lo, _ in bounds)):
         return None
 
     # Work in resource units. At any positive rate an optimum uses the
     # maximum feasible total. At zero at least one such optimum still exists.
     w = [Fraction(str(value)) for value in weights]
     budget = Fraction(str(capacity))
-    lower = [Fraction(str(lo)) * a for (_, lo, _), a in zip(variables, w)]
-    upper = [budget if hi is None else Fraction(str(hi)) * a for (_, _, hi), a in zip(variables, w)]
+    lower = [lo * a for (lo, _), a in zip(bounds, w)]
+    upper = [budget if hi is None else hi * a for (_, hi), a in zip(bounds, w)]
     total = min(budget, sum(upper))
     if sum(lower) > total or (relation == "==" and total != budget):
         return None
@@ -120,20 +149,25 @@ def threshold_report(variable, decision):
     fmt = lambda value: format(value, ",.10g")
     def allocation(side):
         return "، ".join(f"{name} = {fmt(v)}" for name, v in zip(decision["names"], decision[side]["values"]))
+    tie_value = decision["below"]["slope"] * decision["rate"] + decision["below"]["intercept"]
     return [
         f"**عتبة تغيّر التوزيع الأمثل** عند معدل {variable} = {fmt(decision['rate'])}.",
         f"- تحت العتبة (للمعدلات غير السالبة): {allocation('below')}.",
         f"- فوق العتبة: {allocation('above')}.",
-        "- عند العتبة يعطي التوزيعان وأي مزيج بينهما نفس القيمة المثلى.",
+        f"- عند العتبة يعطي التوزيعان وأي مزيج بينهما نفس القيمة المثلى ({fmt(tie_value)}).",
     ]
 
 
 def compare(previous, model, values, variable=None):
     old = validate(**previous["model"])
     current = validate(**model)
-    if any(old[key] != current[key] for key in ("variables", "sense", "constraints")):
-        return None
     names = [row[0] for row in current["variables"]]
+    if old["sense"] != current["sense"] or names != [row[0] for row in old["variables"]]:
+        return None
+    if old["variables"] != current["variables"] or old["constraints"] != current["constraints"]:
+        region = resource_region(current) if len(names) == 2 else None
+        if region is None or region != resource_region(old):
+            return None
     changes = [n for n, a, b in zip(names, old["objective"], current["objective"]) if a != b]
     if variable is None and len(changes) == 1:
         variable = changes[0]
@@ -165,6 +199,8 @@ def comparison_report(data):
              f"- الخطة الجديدة: {current}", f"- الفرق (الجديدة ناقص السابقة): {fmt(data['difference'])}"]
     if data["crossing"] is not None:
         lines.append(f"- تتساوى الخطتان عند معدل {data['variable']} = {fmt(data['crossing'])} مع ثبات بقية المعاملات.")
+    elif data["baseline"]["values"] == data["alternative"]["values"]:
+        lines.append("- الفرق صفر لأن التوزيع السابق يظل أمثل عند المعدل الحالي.")
     elif data["identical"]:
         lines.append("- تتساوى هاتان الخطتان عند كل قيمة للمعدل.")
     else:

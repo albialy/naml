@@ -32,7 +32,7 @@ def load_plan(source, user):
         raise HTTPException(404, "تعذّر استرجاع الخطة من هذا الرد.")
     run = session["execution"]
     comparison = run.get("lp_comparison")
-    if comparison and "decision" not in comparison:
+    if comparison and comparison.get("decision") is None:
         # Old chat results already store the solved model and its selected variable.
         comparison = {**comparison, "decision": allocation_threshold(plan["model"], comparison["variable"])}
     return run.get("lp_baseline", plan), comparison

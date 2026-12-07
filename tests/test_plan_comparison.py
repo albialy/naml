@@ -101,8 +101,43 @@ def test_threshold_uses_resource_weights_and_bounds():
     for rate, side in [(7, "below"), (9, "above")]:
         assert solve_lp(**rate_model(prior, "A", rate))["values"] == decision[side]["values"]
     for constrained in [
-        {**model, "constraints":model["constraints"] + [("extra", [1,0], "<=", 2)]},
+        {**model, "constraints":model["constraints"] + [("extra", [1,2], "<=", 12)]},
         {**model, "variables":[("A",1,1),("B",2,None)]},
         {**model, "sense":"min"},
     ]:
         assert allocation_threshold(constrained, "A") is None
+
+
+def test_explicit_bounds_in_chat_model_and_saved_study(client, headers, monkeypatch):
+    from agent_system.core.plan_comparison import allocation_threshold, comparison_report
+    model = dict(sense="max", variables=[("واتساب",0,None),("مكالمات",0,None)], objective=[6,5],
+                 constraints=[("إجمالي الوقت (ساعة)", [1,1], "<=", 10),
+                              ("مكالمات حد أقصى (ساعة)", [0,1], "<=", 4),
+                              ("واتساب حد أدنى (ساعة)", [1,0], ">=", 2)])
+    answer = solve_lp(**model)
+    previous = {"model":model, "values":answer["values"]}
+    assert previous["values"] == [10,0] and answer["objective"] == 60
+    result = compare(previous, model, answer["values"], "مكالمات")
+    decision = result["decision"]
+    assert decision["rate"] == 6
+    assert decision["below"]["values"] == [10,0]
+    assert decision["above"]["values"] == [6,4]
+    assert "المثلى (60)" in comparison_report(result)
+    for rate, score in [(5,60),(6,60),(7,64)]:
+        assert solve_lp(**rate_model(previous, "مكالمات", rate))["objective"] == score
+    equivalent = {**model, "variables":[("واتساب",2,None),("مكالمات",0,4)],
+                  "constraints":model["constraints"][:1]}
+    assert compare(previous, equivalent, answer["values"], "مكالمات") == result
+    negative = {**model, "constraints":[("cap", [0,-2], ">=", -8), ("min", [-3,0], "<=", -6),
+                                         *model["constraints"][:1]]}
+    assert allocation_threshold(negative, "مكالمات") == decision
+    fixed = {**model, "constraints":model["constraints"] + [("fixed", [0,2], "==", 4)]}
+    assert allocation_threshold(fixed, "مكالمات") is None
+    # A comparison saved before this fix had an explicit JSON null decision.
+    legacy = dict(status="complete", execution={"solver":{"status":"optimal"}, "lp_plan":previous,
+                                                "lp_comparison":{**result, "decision":None}})
+    monkeypatch.setattr("agent_system.api.routes.plan_comparisons.get_database",
+                        lambda: SimpleNamespace(get_session=lambda source: legacy))
+    reopened = client.get("/api/simulation/plans/legacy", headers=headers)
+    assert reopened.status_code == 200
+    assert reopened.json()["comparison"]["decision"] == decision
