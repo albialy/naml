@@ -204,7 +204,7 @@ export function AdminModels() {
         </CardHeader>
         <CardContent>
           <div className="grid md:grid-cols-2 gap-4">
-            {["groq", "openrouter"].map((provider) => (
+            {["groq", "openrouter", "nvidia"].map((provider) => (
               <div
                 key={provider}
                 className="flex items-center justify-between p-4 bg-[#edf6fc] rounded-lg border border-[#cbddea]"
@@ -292,6 +292,7 @@ export function AdminModels() {
                 >
                   <option value="groq">Groq</option>
                   <option value="openrouter">OpenRouter</option>
+                  <option value="nvidia">NVIDIA</option>
                 </select>
                 <ModelPicker provider={directorForm.provider} value={directorForm.model} onChange={model=>setDirectorForm({...directorForm,model})} suggestions={availableModels?.[directorForm.provider]||[]} />
                 <Input
@@ -404,6 +405,7 @@ export function AdminModels() {
                     <option value="">اختر المزود</option>
                     <option value="groq">Groq</option>
                     <option value="openrouter">OpenRouter</option>
+                    <option value="nvidia">NVIDIA</option>
                   </select>
                   <ModelPicker provider={newWorkerForm.provider} value={newWorkerForm.model} onChange={model=>setNewWorkerForm({...newWorkerForm,model})} suggestions={availableModels?.[newWorkerForm.provider]||[]} />
                   <Input
@@ -467,6 +469,7 @@ export function AdminModels() {
                       >
                         <option value="groq">Groq</option>
                         <option value="openrouter">OpenRouter</option>
+                        <option value="nvidia">NVIDIA</option>
                       </select>
                       <ModelPicker provider={workerForm.provider} value={workerForm.model} onChange={model=>setWorkerForm({...workerForm,model})} suggestions={availableModels?.[workerForm.provider]||[]} />
                       <Input

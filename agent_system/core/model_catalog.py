@@ -5,9 +5,15 @@ from agent_system.core.connectors.errors import failure
 
 
 def catalog(provider):
-    url={'groq':'https://api.groq.com/openai/v1/models','openrouter':'https://openrouter.ai/api/v1/models'}[provider]
-    key=os.getenv('GROQ_API_KEY' if provider=='groq' else 'OPENROUTER_API_KEY')
-    if not key and provider=='groq':raise ValueError('أضف مفتاح Groq إلى ملف .env ثم أعد تشغيل الخادم')
+    endpoints = {
+        "groq": "https://api.groq.com/openai/v1/models",
+        "openrouter": "https://openrouter.ai/api/v1/models",
+        "nvidia": "https://integrate.api.nvidia.com/v1/models",
+    }
+    url = endpoints[provider]
+    key = os.getenv(f"{provider.upper()}_API_KEY")
+    if not key and provider != "openrouter":
+        raise ValueError(f"أضف مفتاح {provider} إلى إعدادات الخادم")
     try:
         response=requests.get(url,headers={'Authorization':'Bearer '+key} if key else {},timeout=15)
         if response.status_code!=200:raise ValueError(failure(provider,'catalog',response.status_code))

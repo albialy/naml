@@ -1,6 +1,6 @@
 import { ConversationSummary } from "./index";
 export type ModelChoice = {
-  provider: "groq" | "openrouter";
+  provider: "groq" | "openrouter" | "nvidia";
   model: string;
   temperature: number;
   max_tokens: number;

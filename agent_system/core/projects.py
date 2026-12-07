@@ -26,7 +26,7 @@ class Conflict(ValueError):
 
 class ModelChoice(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    provider: Literal['groq','openrouter']
+    provider: Literal['groq','openrouter','nvidia']
     model: str = Field(min_length=1, max_length=200, pattern=r'^\S+$')
     temperature: float = Field(default=0.3, ge=0, le=1)
     max_tokens: int = Field(default=4096, ge=128, le=16384)

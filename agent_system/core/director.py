@@ -6,6 +6,7 @@ import os
 from agent_system.core.memory import SharedMemory
 from agent_system.core.worker import Worker
 from agent_system.core.orchestrator import Orchestrator
+from agent_system.core.connectors.nvidia_connector import NvidiaConnector
 from agent_system.core.connectors.groq_connector import GroqConnector
 from agent_system.core.connectors.openrouter_connector import OpenRouterConnector
 from agent_system.core.execution_policy import policy_for, role_config, answer_style, ROUTER_PROMPT
@@ -156,15 +157,7 @@ class Director:
         config = self.get_settings().get("director", {})
         model = config.get("model", "openai/gpt-oss-120b")
         provider = config.get("provider", "groq")
-        if provider == "groq":
-            connector = GroqConnector(model_name=model)
-            connector.max_tokens_limit = config.get("max_tokens", 4096)
-            return connector
-        if provider == "openrouter":
-            connector = OpenRouterConnector(model_name=model)
-            connector.max_tokens_limit = config.get("max_tokens", 4096)
-            return connector
-        raise ValueError(f"Unsupported director provider: {provider}")
+        return self._connector_for({**config, "provider": provider, "model": model})
 
     def _critic_connector_live(self):
         # An optional explicit critic config, otherwise the selected director.
@@ -194,6 +187,8 @@ class Director:
     def _connector_for(self, config):
         if config["provider"] == "groq":
             connector = GroqConnector(model_name=config["model"])
+        elif config["provider"] == "nvidia":
+            connector = NvidiaConnector(model_name=config["model"])
         elif config["provider"] == "openrouter":
             connector = OpenRouterConnector(model_name=config["model"])
         else:
@@ -500,6 +495,8 @@ Check whether the answer satisfies the request and is supported by the evidence.
 
         config = self.get_settings().get("director", {})
         provider = config.get("provider", "groq")
+        if provider == "nvidia":
+            provider = "groq"  # Nemotron Ultra is text-only.
         defaults = {"groq": "qwen/qwen3.8-27b", "openrouter": "google/gemini-3-flash-preview"}
         model = os.getenv(f"NAML_{provider.upper()}_VISION_MODEL") or defaults[provider]
         connector = self._connector_for({**config, "provider": provider, "model": model})

@@ -12,6 +12,7 @@ atexit.register(shutil.rmtree, _bootstrap, ignore_errors=True)
 os.environ["NAML_DATA_DIR"] = _bootstrap
 os.environ["STORAGE_BACKEND"] = "sqlite"
 os.environ.pop("DATABASE_URL", None)
+os.environ.pop("NVIDIA_API_KEY", None)
 os.environ.pop("GROQ_API_KEY", None)
 os.environ.pop("OPENROUTER_API_KEY", None)
 for _key in ("GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "GITHUB_REDIRECT_URI"):
