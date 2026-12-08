@@ -1,3 +1,7 @@
+import asyncio
+from starlette.middleware.gzip import GZipMiddleware
+from agent_system.api.performance import CachedAssets, RequestTiming, configure_tracing
+from agent_system.core import task_queue
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
@@ -28,6 +32,9 @@ app.add_middleware(
 )
 
 app.add_middleware(LimitTaskBody)
+app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
+app.add_middleware(RequestTiming)
+configure_tracing(app)
 
 
 @app.exception_handler(RequestValidationError)
@@ -39,7 +46,8 @@ async def validation_failure(request: Request, exc: RequestValidationError):
     return await request_validation_exception_handler(request, exc)
 
 
-from agent_system.api.routes import browser, plan_comparisons, simulation
+from agent_system.api.routes import browser, plan_comparisons, simulation, telemetry
+app.include_router(telemetry.router)
 app.include_router(browser.router)
 app.include_router(simulation.router)
 app.include_router(plan_comparisons.router)
@@ -55,7 +63,7 @@ app.include_router(projects.router)
 async def startup_event():
     # The shipped launcher runs one API process. Unfinished work from its
     # previous lifetime is kept as an interrupted turn, never silently lost.
-    if os.getenv("NAML_RECOVER_INTERRUPTED", "true").lower() == "true":
+    if not task_queue.enabled() and os.getenv("NAML_RECOVER_INTERRUPTED", "true").lower() == "true":
         from agent_system.core.storage import get_storage
         for session in get_storage().list_sessions():
             if session.get("status") in ("pending", "running", "synthesizing"):
@@ -64,18 +72,15 @@ async def startup_event():
                 get_storage().save_session(session)
         from agent_system.core.projects import recover_interrupted_proposals
         recover_interrupted_proposals()
-    logger.info("Validating API connections... / التحقق من اتصالات واجهة برمجة التطبيقات...")
-    groq = GroqConnector()
-    if groq.validate_connection():
-        logger.info("Groq connection successful / تم الاتصال بـ Groq بنجاح")
-    else:
-        logger.warning("Groq connection failed / فشل الاتصال بـ Groq")
-        
-    openrouter = OpenRouterConnector()
-    if openrouter.validate_connection():
-        logger.info("OpenRouter connection successful / تم الاتصال بـ OpenRouter بنجاح")
-    else:
-        logger.warning("OpenRouter connection failed / فشل الاتصال بـ OpenRouter")
+    # Provider validation is an explicit settings action; an outage must not block startup.
+    if os.getenv("NAML_VALIDATE_PROVIDERS_ON_STARTUP", "false").lower() == "true":
+        await asyncio.gather(asyncio.to_thread(GroqConnector().validate_connection),
+                             asyncio.to_thread(OpenRouterConnector().validate_connection))
+
+@app.on_event("shutdown")
+def shutdown_event():
+    from agent_system.core.database import get_database
+    get_database().close()
 
 @app.get("/health")
 async def health_check():
@@ -84,10 +89,10 @@ async def health_check():
 # Serve React build (must be AFTER all API routes)
 DIST_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "dist")
 if os.path.exists(DIST_DIR):
-    app.mount("/assets", StaticFiles(directory=os.path.join(DIST_DIR, "assets")), name="assets")
+    app.mount("/assets", CachedAssets(directory=os.path.join(DIST_DIR, "assets")), name="assets")
     
     @app.get("/{full_path:path}")
     async def serve_react(full_path: str):
         # API routes already handled above; serve index.html for everything else
         index_path = os.path.join(DIST_DIR, "index.html")
-        return FileResponse(index_path)
+        return FileResponse(index_path, headers={"Cache-Control": "no-cache"})

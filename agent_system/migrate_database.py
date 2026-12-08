@@ -1,5 +1,6 @@
 """Offline migration into the configured SQLite/PostgreSQL database."""
 import argparse
+import json
 import sqlite3
 from pathlib import Path
 from urllib.parse import quote
@@ -19,7 +20,7 @@ def from_sqlite(source_path):
             target.lock(conn, key)
             if target._get(conn, key) is not None:
                 raise ValueError("Target database already contains application data. Use an empty target; nothing was overwritten.")
-            target.execute(conn, "INSERT INTO naml_documents (key,data) VALUES (?,?)", (key, data))
+            target._put(conn, key, json.loads(data))
         for row in sessions:
             target.execute(conn, "INSERT INTO naml_sessions (session_id,user_id,created_at,status,data) VALUES (?,?,?,?,?)", row)
     return len(sessions)

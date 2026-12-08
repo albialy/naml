@@ -1,3 +1,5 @@
+from fastapi import Query, Response
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from typing import Optional
@@ -23,14 +25,14 @@ class UpdateUserRequest(BaseModel):
     role: Optional[str] = None
 
 @router.get("/api/admin/users")
-async def get_all_users(current_user: User = Depends(require_super_admin)):
+def get_all_users(current_user: User = Depends(require_super_admin)):
     users = auth_manager.list_users(current_user.id)
     for u in users:
         u.pop("password_hash", None)
     return users
 
 @router.post("/api/admin/users")
-async def create_user(request: CreateUserRequest, current_user: User = Depends(require_super_admin)):
+def create_user(request: CreateUserRequest, current_user: User = Depends(require_super_admin)):
     try:
         role = UserRole(request.role)
     except:
@@ -45,7 +47,7 @@ async def create_user(request: CreateUserRequest, current_user: User = Depends(r
     return user_dict
 
 @router.put("/api/admin/users/{user_id}")
-async def update_user(user_id: str, request: UpdateUserRequest, current_user: User = Depends(require_super_admin)):
+def update_user(user_id: str, request: UpdateUserRequest, current_user: User = Depends(require_super_admin)):
     updates = {k: v for k, v in request.dict().items() if v is not None}
     success = auth_manager.update_user(user_id, current_user.id, updates)
     if not success:
@@ -53,26 +55,35 @@ async def update_user(user_id: str, request: UpdateUserRequest, current_user: Us
     return {"success": True}
 
 @router.delete("/api/admin/users/{user_id}")
-async def delete_user(user_id: str, current_user: User = Depends(require_super_admin)):
+def delete_user(user_id: str, current_user: User = Depends(require_super_admin)):
     success = auth_manager.delete_user(user_id, current_user.id)
     if not success:
         raise HTTPException(status_code=400, detail={"error": "User not found or cannot delete self", "code": "USER_DELETION_FAILED"})
     return {"success": True}
 
 @router.get("/api/admin/sessions")
-async def get_all_sessions(current_user: User = Depends(require_super_admin)):
-    sessions = []
-    for data in get_storage().list_sessions():
-        user = auth_manager.get_user(data.get("user_id", ""))
-        sessions.append({key: data.get(key) for key in ["session_id", "conversation_id", "task_original", "status", "created_at", "confidence_final", "user_id"]} | {"username": user.username if user else "unknown"})
-    return sessions
+def get_all_sessions(response: Response, current_user: User = Depends(require_super_admin), limit: int = Query(30, ge=1, le=100), offset: int = Query(0, ge=0)):
+    db = get_database()
+    users = db.get_document("users", {})
+    rows = db.session_summaries(limit=limit+1, offset=offset)
+    response.headers["X-Has-More"] = str(len(rows)>limit).lower()
+    return [row | {"username": users.get(row["user_id"], {}).get("username", "unknown")} for row in rows[:limit]]
+
+@router.get("/api/admin/metrics")
+def admin_metrics(current_user: User = Depends(require_super_admin)):
+    db = get_database()
+    today = datetime.now(timezone.utc).date().isoformat()
+    with db.connection() as conn:
+        row = db.execute(conn, "SELECT COUNT(*), COALESCE(SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END),0), COALESCE(SUM(CASE WHEN created_at>=? AND created_at<? THEN 1 ELSE 0 END),0) FROM naml_sessions", (today, today+"~")).fetchone()
+        jobs = conn.execute("SELECT state,COUNT(*) FROM naml_jobs GROUP BY state").fetchall()
+    return {"users": len(db.get_document("users", {})), "sessions":row[0], "failed":row[1], "today":row[2], "jobs":dict(jobs)}
 
 @router.get("/api/admin/logs")
-async def get_logs(current_user: User = Depends(require_super_admin)):
+def get_logs(current_user: User = Depends(require_super_admin)):
     return get_database().get_document("activity_log", [])
 
 @router.get("/api/debug/search-test")
-async def debug_search_test(q: str = "Egypt earthquake 2026"):
+def debug_search_test(q: str = "Egypt earthquake 2026", current_user: User = Depends(require_super_admin)):
     """Temporary diagnostic endpoint - REMOVE after debugging."""
     try:
         from agent_system.core.search_provider import get_search

@@ -1,0 +1,176 @@
+{
+  "conditions": {
+    "viewport": "390x844",
+    "cpu_slowdown": 4,
+    "latency_ms": 150,
+    "download_mbps": 1.6,
+    "upload_kbps": 750,
+    "cold_runs": 5,
+    "fixture": "2000 conversations; 1000 visible to signed-in user; 20 messages each",
+    "scope": "Local production build with synthetic SQLite data, not production RUM or model latency"
+  },
+  "versions": {
+    "before": {
+      "samples": [
+        {
+          "home_load_ms": 10324.7,
+          "lcp_ms": 7780,
+          "initial_transfer_bytes": 1511657,
+          "initial_js_transfer_bytes": 1138513,
+          "initial_requests": 6,
+          "conversation_requests_home_to_history": 2,
+          "search_requests": 0,
+          "history_navigation_ms": 12871.5,
+          "key_to_paint_median_ms": 373.9,
+          "external_resource_count": 1,
+          "errors": []
+        },
+        {
+          "home_load_ms": 10477.1,
+          "lcp_ms": 7768,
+          "initial_transfer_bytes": 1511657,
+          "initial_js_transfer_bytes": 1138513,
+          "initial_requests": 6,
+          "conversation_requests_home_to_history": 2,
+          "search_requests": 0,
+          "history_navigation_ms": 11112.0,
+          "key_to_paint_median_ms": 607.2,
+          "external_resource_count": 1,
+          "errors": []
+        },
+        {
+          "home_load_ms": 9646.8,
+          "lcp_ms": 7472,
+          "initial_transfer_bytes": 1511657,
+          "initial_js_transfer_bytes": 1138513,
+          "initial_requests": 6,
+          "conversation_requests_home_to_history": 2,
+          "search_requests": 0,
+          "history_navigation_ms": 13616.3,
+          "key_to_paint_median_ms": 581.3,
+          "external_resource_count": 1,
+          "errors": []
+        },
+        {
+          "home_load_ms": 9816.2,
+          "lcp_ms": 7288,
+          "initial_transfer_bytes": 1511657,
+          "initial_js_transfer_bytes": 1138513,
+          "initial_requests": 6,
+          "conversation_requests_home_to_history": 2,
+          "search_requests": 0,
+          "history_navigation_ms": 12386.7,
+          "key_to_paint_median_ms": 354.4,
+          "external_resource_count": 1,
+          "errors": []
+        },
+        {
+          "home_load_ms": 9690.2,
+          "lcp_ms": 7220,
+          "initial_transfer_bytes": 1511657,
+          "initial_js_transfer_bytes": 1138513,
+          "initial_requests": 6,
+          "conversation_requests_home_to_history": 2,
+          "search_requests": 0,
+          "history_navigation_ms": 12460.5,
+          "key_to_paint_median_ms": 308.6,
+          "external_resource_count": 1,
+          "errors": []
+        }
+      ],
+      "median": {
+        "home_load_ms": 9816.2,
+        "lcp_ms": 7472,
+        "initial_transfer_bytes": 1511657,
+        "initial_js_transfer_bytes": 1138513,
+        "initial_requests": 6,
+        "conversation_requests_home_to_history": 2,
+        "search_requests": 0,
+        "history_navigation_ms": 12460.5,
+        "key_to_paint_median_ms": 373.9,
+        "external_resource_count": 1
+      }
+    },
+    "after": {
+      "samples": [
+        {
+          "home_load_ms": 2524.1,
+          "lcp_ms": 2244,
+          "initial_transfer_bytes": 195253,
+          "initial_js_transfer_bytes": 134338,
+          "initial_requests": 19,
+          "conversation_requests_home_to_history": 1,
+          "search_requests": 1,
+          "history_navigation_ms": 1198.0,
+          "key_to_paint_median_ms": 158.3,
+          "external_resource_count": 0,
+          "errors": []
+        },
+        {
+          "home_load_ms": 2296.6,
+          "lcp_ms": 2132,
+          "initial_transfer_bytes": 195253,
+          "initial_js_transfer_bytes": 134338,
+          "initial_requests": 19,
+          "conversation_requests_home_to_history": 1,
+          "search_requests": 1,
+          "history_navigation_ms": 1057.5,
+          "key_to_paint_median_ms": 106.0,
+          "external_resource_count": 0,
+          "errors": []
+        },
+        {
+          "home_load_ms": 2716.7,
+          "lcp_ms": 2252,
+          "initial_transfer_bytes": 195253,
+          "initial_js_transfer_bytes": 134338,
+          "initial_requests": 19,
+          "conversation_requests_home_to_history": 1,
+          "search_requests": 1,
+          "history_navigation_ms": 1127.6,
+          "key_to_paint_median_ms": 116.5,
+          "external_resource_count": 0,
+          "errors": []
+        },
+        {
+          "home_load_ms": 2467.8,
+          "lcp_ms": 2208,
+          "initial_transfer_bytes": 195253,
+          "initial_js_transfer_bytes": 134338,
+          "initial_requests": 19,
+          "conversation_requests_home_to_history": 1,
+          "search_requests": 1,
+          "history_navigation_ms": 1098.4,
+          "key_to_paint_median_ms": 113.2,
+          "external_resource_count": 0,
+          "errors": []
+        },
+        {
+          "home_load_ms": 2283.1,
+          "lcp_ms": 2068,
+          "initial_transfer_bytes": 195253,
+          "initial_js_transfer_bytes": 134338,
+          "initial_requests": 19,
+          "conversation_requests_home_to_history": 1,
+          "search_requests": 1,
+          "history_navigation_ms": 1033.3,
+          "key_to_paint_median_ms": 122.8,
+          "external_resource_count": 0,
+          "errors": []
+        }
+      ],
+      "median": {
+        "home_load_ms": 2467.8,
+        "lcp_ms": 2208,
+        "initial_transfer_bytes": 195253,
+        "initial_js_transfer_bytes": 134338,
+        "initial_requests": 19,
+        "conversation_requests_home_to_history": 1,
+        "search_requests": 1,
+        "history_navigation_ms": 1098.4,
+        "key_to_paint_median_ms": 116.5,
+        "external_resource_count": 0
+      }
+    }
+  }
+}

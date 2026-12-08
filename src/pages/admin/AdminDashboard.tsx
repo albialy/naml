@@ -10,27 +10,10 @@ import {
 import { Activity, Users, Zap, CheckCircle2 } from "lucide-react";
 
 export function AdminDashboard() {
-  const { data: users } = useQuery({
-    queryKey: ["admin_users"],
-    queryFn: async () => {
-      const res = await apiClient.get(endpoints.admin.users);
-      return res.data;
-    },
+  const { data: metrics } = useQuery({
+    queryKey: ["admin_metrics"],
+    queryFn: async () => (await apiClient.get("/admin/metrics")).data as {users:number;today:number;failed:number},
   });
-
-  const { data: sessions } = useQuery({
-    queryKey: ["admin_sessions"],
-    queryFn: async () => {
-      const res = await apiClient.get(endpoints.history.list);
-      return res.data;
-    },
-  });
-
-  const today = new Date().toISOString().split("T")[0];
-  const todaySessions = Array.isArray(sessions)
-    ? sessions.filter((s: any) => s.created_at?.startsWith(today))
-    : [];
-  const failedSessions = Array.isArray(sessions) ? sessions.filter((s:any)=>s.status==='failed').length : 0;
 
   return (
     <div className="space-y-6">
@@ -45,7 +28,7 @@ export function AdminDashboard() {
                   إجمالي المستخدمين
                 </p>
                 <h3 className="text-3xl font-bold">
-                  {Array.isArray(users) ? users.length : 0}
+                  {metrics?.users ?? 0}
                 </h3>
               </div>
               <div className="p-2 bg-amber-500/10 rounded-lg">
@@ -62,7 +45,7 @@ export function AdminDashboard() {
                 <p className="text-sm text-[#617991] font-medium mb-1">
                   التحليلات اليوم
                 </p>
-                <h3 className="text-3xl font-bold">{todaySessions.length}</h3>
+                <h3 className="text-3xl font-bold">{metrics?.today ?? 0}</h3>
               </div>
               <div className="p-2 bg-blue-500/10 rounded-lg">
                 <Activity className="w-5 h-5 text-blue-500" />
@@ -97,7 +80,7 @@ export function AdminDashboard() {
                   تحليلات تعذر إكمالها
                 </p>
                 <h3 className="text-3xl font-bold">
-                  {failedSessions}
+                  {metrics?.failed ?? 0}
                 </h3>
               </div>
               <div className="p-2 bg-purple-500/10 rounded-lg">

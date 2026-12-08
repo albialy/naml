@@ -1,3 +1,5 @@
+import { postTask } from "../api/tasks";
+import { conversationPage } from "../api/conversations";
 import { useState } from "react";
 import { Link, useParams, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -36,11 +38,8 @@ export function ProjectPage() {
       (await apiClient.get("/projects/" + id)).data as Project,
     refetchInterval: 5000,
   });
-  const chats = useQuery({
-    queryKey: ["conversations", user?.id],
-    queryFn: async () =>
-      (await apiClient.get("/conversations")).data as ConversationSummary[],
-  });
+  const [chatOffset, setChatOffset] = useState(0);
+  const chats = useQuery(conversationPage(user?.id, "", chatOffset));
   const prefs = useQuery({
     queryKey: ["preferences", user?.id],
     queryFn: async () => (await apiClient.get("/preferences")).data,
@@ -53,7 +52,7 @@ export function ProjectPage() {
   };
   const send = useMutation({
     mutationFn: async (request: ChatRequest) =>
-      (await apiClient.post("/task", { ...request, project_id: id })).data,
+      (await postTask({ ...request, project_id: id })).data,
     onSuccess: (d) => {
       refresh();
       navigate("/conversation/" + d.conversation_id);
@@ -85,7 +84,7 @@ export function ProjectPage() {
       </p>
     );
   const p = q.data;
-  const unlinked = (chats.data || []).filter(
+  const unlinked = (chats.data?.items || []).filter(
     (c) =>
       !c.project_id &&
       !["pending", "running", "synthesizing"].includes(c.status),
@@ -183,8 +182,9 @@ export function ProjectPage() {
               ابدأ الحوار بالأعلى، وستُحفظ هذه المحادثة داخل المشروع.
             </p>
           )}
-          {unlinked.length > 0 && (
+          {(unlinked.length > 0 || chats.data?.hasMore || chatOffset > 0) && (
             <div className="glass rounded-2xl p-5">
+              <div className="flex gap-3 mb-3"><Button disabled={!chatOffset} onClick={() => setChatOffset(n => Math.max(0,n-30))}>السابق</Button><Button disabled={!chats.data?.hasMore} onClick={() => setChatOffset(n => n+30)}>التالي</Button></div>
               <label className="block font-bold mb-3" htmlFor="link-chat">
                 إضافة محادثة سابقة
               </label>

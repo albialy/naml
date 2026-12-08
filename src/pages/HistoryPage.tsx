@@ -1,3 +1,7 @@
+import { conversationPage } from "../api/conversations";
+import { useDebouncedValue } from "../hooks/useDebouncedValue";
+import { PageSkeleton } from "../components/ui/PageSkeleton";
+import { Button } from "../components/ui/Button";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -16,23 +20,14 @@ export function HistoryPage() {
   const user = useAuthStore((state) => state.user);
   const [searchTerm, setSearchTerm] = useState("");
 
+  const search = useDebouncedValue(searchTerm);
+  const [offset, setOffset] = useState(0);
   const {
     data: history,
     isLoading,
     isError,
-  } = useQuery({
-    queryKey: ["conversations", user?.id],
-    queryFn: async () => {
-      const res = await apiClient.get(endpoints.conversations.list);
-      return res.data as ConversationSummary[];
-    },
-  });
-
-  const filteredHistory = Array.isArray(history)
-    ? history.filter((item) =>
-        item.title.toLowerCase().includes(searchTerm.toLowerCase()),
-      )
-    : [];
+  } = useQuery(conversationPage(user?.id, search, offset));
+  const filteredHistory = history?.items || [];
 
   return (
     <div className="max-w-4xl mx-auto w-full pb-20">
@@ -44,15 +39,14 @@ export function HistoryPage() {
             placeholder="البحث في السجل..."
             className="pr-10"
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            maxLength={200}
+            onChange={(e) => { setSearchTerm(e.target.value); setOffset(0); }}
           />
         </div>
       </div>
 
       {isLoading ? (
-        <div className="flex justify-center py-20">
-          <span className="w-8 h-8 rounded-full border-2 border-[#168bd2] border-t-transparent animate-spin" />
-        </div>
+        <PageSkeleton />
       ) : isError ? (
         <p role="alert" className="text-red-700">
           تعذر تحميل المحادثات. تحقق من الاتصال ثم حدّث الصفحة.
@@ -71,7 +65,7 @@ export function HistoryPage() {
               key={session.conversation_id}
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: index * 0.05 }}
+              transition={{ delay: Math.min(index, 5) * 0.03 }}
             >
               <Card
                 className="cursor-pointer hover:border-[#168bd2]/50 transition-all hover:bg-[#edf6fc] group"
@@ -109,6 +103,11 @@ export function HistoryPage() {
           ))}
         </div>
       )}
+      <div className="flex items-center justify-center gap-4 mt-6">
+        <Button disabled={offset === 0 || isLoading} onClick={() => setOffset(n => Math.max(0, n - 30))}>السابق</Button>
+        <span>صفحة {Math.floor(offset / 30) + 1}</span>
+        <Button disabled={!history?.hasMore || isLoading} onClick={() => setOffset(n => n + 30)}>التالي</Button>
+      </div>
     </div>
   );
 }

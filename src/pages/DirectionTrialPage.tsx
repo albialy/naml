@@ -1,3 +1,4 @@
+import { postTask } from "../api/tasks";
 import { isAxiosError } from "axios"
 import { useQueryClient } from "@tanstack/react-query"
 import { useMemo } from "react"
@@ -19,7 +20,7 @@ export function DirectionTrialPage({ visual = false }: { visual?: boolean }) {
         if (!response.ok || !response.headers.get("content-type")?.startsWith("image/")) throw new Error("تعذر تحميل الصورة")
         images = [await imageDataUrl(await response.blob())]
       }
-      const { data } = await apiClient.post("/task", { task: prompt, response_detail: "brief", images })
+      const { data } = await postTask({ task: prompt, response_detail: "brief", images })
       void cache.invalidateQueries({ queryKey: ["conversations", user?.id] })
       return { id: data.session_id, conversation: data.conversation_id }
     },

@@ -1,7 +1,7 @@
 import type { TrialQuestion } from "./directions";
 import cups from "./hfe-images/coffee-cups.jpg";
 import sundaes from "./hfe-images/ice-cream.jpg";
-import sign from "./hfe-images/neon-sign.png";
+import sign from "./hfe-images/neon-sign.webp";
 
 // Google DeepMind, HFE public split, CC BY 4.0. Original images; Arabic prompts.
 export const visualQuestions: TrialQuestion[] = [

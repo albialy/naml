@@ -160,11 +160,11 @@ export function DirectionTrial({ storageKey, gateway, questions = directionQuest
         <h2>{question.title}</h2>
         {question.image && <>
           <button type="button" className="dir-zoom" onClick={() => zoom.current?.showModal()} aria-label="تكبير صورة السؤال">
-            <img className="dir-image" src={question.image} alt={"الصورة الأصلية لسؤال " + question.title} />
+            <img decoding="async" loading="lazy" className="dir-image" src={question.image} alt={"الصورة الأصلية لسؤال " + question.title} />
           </button>
           <dialog ref={zoom} aria-label={"صورة " + question.title}>
             <button type="button" onClick={() => zoom.current?.close()}>إغلاق الصورة</button>
-            <img src={question.image} alt={question.title} />
+            <img decoding="async" loading="lazy" src={question.image} alt={question.title} />
           </dialog>
         </>}
         <p className="dir-prompt">{question.prompt}</p>
@@ -178,7 +178,7 @@ export function DirectionTrial({ storageKey, gateway, questions = directionQuest
           <>
             <div className="dir-actions">
               <button className="dir-primary" onClick={copy}>نسخ السؤال</button>
-              {question.image && <a href={question.image} download={question.id + (question.format === "colors" ? ".png" : ".jpg")}>تنزيل الصورة الأصلية</a>}
+              {question.image && <a href={question.image} download={question.id + "." + question.image.split(".").pop()}>تنزيل الصورة الأصلية</a>}
               <a href="https://naml.onrender.com/" target="_blank" rel="noopener noreferrer">فتح نمل في محادثة جديدة ↗</a>
             </div>
             {visual && <p>للتجربة اليدوية، نزّل الصورة وانسخ السؤال ثم أرسلهما معًا في محادثة تدعم الصور. ويمكنك كتابة إجابتك هنا لتختبر نفسك.</p>}

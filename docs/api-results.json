@@ -1,0 +1,26 @@
+{
+  "before": {
+    "serial_median_ms": 605.52,
+    "serial_p95_ms": 796.62,
+    "decoded_response_bytes": 291001,
+    "wire_body_bytes": 291001,
+    "rows": 1000,
+    "load_concurrency": 10,
+    "load_requests": 50,
+    "load_seconds": 29.89,
+    "load_p95_ms": 6869.41,
+    "load_failures": 0
+  },
+  "after": {
+    "serial_median_ms": 9.75,
+    "serial_p95_ms": 19.12,
+    "decoded_response_bytes": 8731,
+    "wire_body_bytes": 674,
+    "rows": 30,
+    "load_concurrency": 10,
+    "load_requests": 50,
+    "load_seconds": 0.36,
+    "load_p95_ms": 155.48,
+    "load_failures": 0
+  }
+}

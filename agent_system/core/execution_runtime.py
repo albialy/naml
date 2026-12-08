@@ -1,3 +1,4 @@
+from agent_system.core.circuit_breaker import admit, record, CircuitOpen
 """Per-turn call accounting and provider admission control (one server process).
 
 No retry loops and no credential rotation. A fallback is an explicit configured
@@ -80,7 +81,13 @@ class ExecutionRuntime:
 
     def check_cancelled(self):
         from agent_system.core.database import get_database
-        saved = get_database().get_session(self.memory.session_id)
+        db = get_database()
+        if getattr(self.memory, "_job_token", None):
+            with db.connection() as conn:
+                row = db.execute(conn, "SELECT token,state,lease_until FROM naml_jobs WHERE session_id=?", (self.memory.session_id,)).fetchone()
+                if not row or row[0] != self.memory._job_token or row[1] != "running" or row[2] <= time.time():
+                    raise ExecutionCancelled("توقف عامل التنفيذ أو انتهت صلاحيته.")
+        saved = db.get_session(self.memory.session_id)
         if saved and saved.get("status") == "cancelled":
             raise ExecutionCancelled("تم إيقاف الرد بناءً على طلبك.")
 
@@ -94,6 +101,10 @@ class ExecutionRuntime:
     def _attempt(self, connector, stage, system_prompt, user_message, temperature, max_tokens, fallback=False):
         provider = getattr(connector, "provider", "unknown")
         model = getattr(connector, "model_name", "unknown")
+        try:
+            ticket = admit(provider, model)
+        except CircuitOpen:
+            raise ProviderBusy("المصدر غير متاح مؤقتًا؛ أعد المحاولة لاحقًا.")
         with PROVIDER_GATE.slot(provider, model, self.policy.provider_concurrency, self.deadline):
             with self.lock:
                 self.check()
@@ -119,12 +130,16 @@ class ExecutionRuntime:
                                total_tokens=usage.get("total_tokens"), finish_reason=metadata.get("finish_reason"))
                 if metadata.get("status_code") == 429:
                     PROVIDER_GATE.pause(provider, model, metadata.get("retry_after") or 30)
-                return answer, metadata.get("status_code")
+                status = metadata.get("status_code")
+                record(provider, model, ticket, status in (429, 500, 502, 503, 504))
+                return answer, status
             except ExecutionCancelled:
+                record(provider, model, ticket, False)
                 with self.lock:
                     row["status"] = "cancelled"
                 raise
             except Exception:
+                record(provider, model, ticket, True)
                 with self.lock:
                     row["status"] = "failed"
                 return "Error: تعذر الاتصال بالمصدر؛ لم تُنتج إجابة صالحة.", 503

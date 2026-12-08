@@ -135,3 +135,36 @@ def test_postgres_simulation_claims_are_exclusive_and_cancel_fenced(postgres_sto
     job = claims[0]
     service.cancel("owner", job["id"])
     assert not service.finish(job["id"], job["lease_token"], result={"stale": True})
+
+
+def test_postgres_queue_idempotency_claims_and_fencing(postgres_store):
+    from agent_system.core import task_queue
+    db=postgres_store
+    def submit(_):
+        return db.start_turn(SharedMemory('queued','queue-user').to_dict(), request_key='pg-key', fingerprint='same', queue=True)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results=list(pool.map(submit, range(16)))
+    assert len({r['session_id'] for r in results}) == 1
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        claims=list(pool.map(lambda _:task_queue.claim(db),range(16)))
+    assert len([c for c in claims if c]) == 1
+    sid,token=next(c for c in claims if c)
+    data=db.get_session(sid)
+    with db.connection(write=True) as conn:
+        db.execute(conn,'UPDATE naml_jobs SET lease_until=0 WHERE session_id=?',(sid,))
+    task_queue.recover_expired(db)
+    data.update(status='complete',final_synthesis='late',_job_token=token)
+    assert not db.save_session(data)
+    assert db.get_session(sid)['status']=='failed'
+    assert db.pool.get_stats()['pool_size'] <= 5
+
+
+def test_postgres_summary_pagination_and_projection(postgres_store):
+    db=postgres_store
+    for i in range(35):
+        db.start_turn(SharedMemory(f'question {i}','page-user').to_dict())
+    assert len(db.list_conversations('page-user',limit=30))==30
+    assert len(db.list_conversations('page-user',limit=30,offset=30))==5
+    assert len(db.session_summaries('page-user',limit=30))==30
+    assert db.list_conversations('page-user',search='%')==[]
+    assert len(db.list_conversations('page-user',search='question 34'))==1

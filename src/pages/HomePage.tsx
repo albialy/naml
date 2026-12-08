@@ -1,3 +1,5 @@
+import { postTask } from "../api/tasks";
+import { conversationPage } from "../api/conversations";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -25,14 +27,11 @@ export function HomePage() {
     queryKey: ["projects", user?.id],
     queryFn: async () => (await apiClient.get("/projects")).data as Project[],
   });
-  const { data: chats = [], isError } = useQuery({
-    queryKey: ["conversations", user?.id],
-    queryFn: async () =>
-      (await apiClient.get("/conversations")).data as ConversationSummary[],
-  });
+  const { data: chatPage, isError } = useQuery(conversationPage(user?.id));
+  const chats = chatPage?.items || [];
   const send = useMutation({
     mutationFn: async (request: ChatRequest) =>
-      (await apiClient.post("/task", request)).data,
+      (await postTask(request)).data,
     onSuccess: (data) => {
       cache.invalidateQueries({ queryKey: ["conversations"] });
       navigate("/conversation/" + data.conversation_id);
