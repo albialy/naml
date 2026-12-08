@@ -60,6 +60,7 @@ class SharedMemory:
 
     def to_dict(self) -> Dict[str, Any]:
         return {
+            **({"_job_token": self._job_token} if getattr(self, "_job_token", None) else {}),
             "session_id": self.session_id,
             "user_id": self.user_id,
             "conversation_id": self.conversation_id,

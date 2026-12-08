@@ -1,4 +1,7 @@
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Depends
+import hashlib
+import json
+from agent_system.core import task_queue
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Depends, Header
 from pydantic import BaseModel, Field, model_validator
 from typing import Optional, Literal
 import datetime
@@ -8,7 +11,7 @@ from agent_system.core.auth.models import User, UserRole
 from agent_system.core.auth.middleware import get_current_user, require_super_admin
 from agent_system.core.auth.manager import auth_manager
 from agent_system.core.storage import get_storage
-from agent_system.core.database import get_database, ConversationBusy
+from agent_system.core.database import get_database, ConversationBusy, SessionQuota
 
 from agent_system.api.presentation import session as present_session
 from agent_system.core.vision import validate_images, VISION_FAILURE
@@ -83,37 +86,54 @@ def _check_session_limit(current_user: User):
     if current_user.role == UserRole.SUPER_ADMIN or current_user.session_limit == 0:
         return
     today = datetime.datetime.now().date().isoformat()
-    count = 0
-    for data in get_storage().list_sessions():
-        if data.get("user_id") == current_user.id and data.get("created_at", "").startswith(today):
-            count += 1
+    count = get_database().count_user_sessions(current_user.id, today)
     if count >= current_user.session_limit:
         raise HTTPException(status_code=429, detail={"error": "Session limit exceeded for today", "code": "SESSION_LIMIT_EXCEEDED"})
 
 @router.post("/api/task")
-async def create_task(request: TaskRequest, background_tasks: BackgroundTasks, current_user: User = Depends(get_current_user)):
+def create_task(request: TaskRequest, background_tasks: BackgroundTasks, current_user: User = Depends(get_current_user), idempotency_key: str | None = Header(default=None, min_length=8, max_length=128)):
     if not request.task.strip():
         raise HTTPException(status_code=400, detail={"error": "Task cannot be empty", "code": "INVALID_REQUEST"})
 
-    _check_session_limit(current_user)
 
     memory = SharedMemory(task_original=request.task, user_id=current_user.id)
     memory.response_detail = request.response_detail
+    from agent_system.core.projects import model_settings, get_project
+    project_id = request.project_id
+    if request.conversation_id:
+        existing = get_database().get_conversation(request.conversation_id)
+        if existing and existing.get("user_id") == current_user.id:
+            project_id = existing.get("project_id") or project_id
+    try:
+        project = get_project(project_id, current_user.id) if project_id else None
+    except KeyError:
+        raise HTTPException(404, "المشروع غير موجود")
+    memory.run_settings = model_settings(current_user.id, project)
+    fingerprint = hashlib.sha256(json.dumps(request.model_dump(), sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     try:
         images = validate_images(request.images)
         saved = get_database().start_turn(memory.to_dict(), request.conversation_id, request.project_id,
             action=request.action, message_id=request.message_id, expected_revision=request.expected_revision,
             branch_id=request.branch_id, interrupt_session_id=request.interrupt_session_id,
             images=images, image_source=request.image_source,
+            request_key=idempotency_key, fingerprint=fingerprint, queue=task_queue.enabled(),
+            session_limit=current_user.session_limit if current_user.role != UserRole.SUPER_ADMIN else 0,
+            quota_day=datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
             reference=request.reference.model_dump() if request.reference else None)
     except KeyError:
         raise HTTPException(status_code=404, detail="المحادثة غير موجودة")
     except PermissionError:
         raise HTTPException(status_code=403, detail="لا يمكنك متابعة محادثة مستخدم آخر")
+    except task_queue.QueueFull as exc:
+        raise HTTPException(503, detail=str(exc), headers={"Retry-After": "30"})
+    except SessionQuota as exc:
+        raise HTTPException(429, detail=str(exc))
     except ConversationBusy as exc:
         raise HTTPException(status_code=409, detail=str(exc))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    if saved.get("_replayed"):
+        return {"session_id": saved["session_id"], "conversation_id": saved["conversation_id"], "status": "started"}
     memory.conversation_id = saved["conversation_id"]
     memory.chat_history = saved["chat_history"]
     memory.task_original = saved["task_original"]
@@ -122,19 +142,16 @@ async def create_task(request: TaskRequest, background_tasks: BackgroundTasks, c
     memory.image_ids = saved.get("image_ids", [])
     memory.project_id = saved.get("project_id")
     memory.project_context = saved.get("project_context", "")
-    from agent_system.core.projects import model_settings, get_project
-    project = get_project(memory.project_id, current_user.id) if memory.project_id else None
-    memory.run_settings = model_settings(current_user.id, project)
-    memory.save_to_file()
 
     auth_manager._log_activity("SUBMIT_TASK", current_user.id, memory.session_id)
 
-    background_tasks.add_task(run_task_background, memory.task_original, memory)
+    if not task_queue.enabled():
+        background_tasks.add_task(run_task_background, memory.task_original, memory)
 
     return {"session_id": memory.session_id, "conversation_id": memory.conversation_id, "status": "started"}
 
 @router.get("/api/task/{session_id}/status")
-async def get_task_status(session_id: str, current_user: User = Depends(get_current_user)):
+def get_task_status(session_id: str, current_user: User = Depends(get_current_user)):
     data = get_storage().get_session(session_id)
     if data is None:
         raise HTTPException(status_code=404, detail={"error": "Session not found", "code": "NOT_FOUND"})
@@ -142,7 +159,7 @@ async def get_task_status(session_id: str, current_user: User = Depends(get_curr
     return present_session(data, current_user)
 
 @router.get("/api/task/{session_id}/result")
-async def get_task_result(session_id: str, current_user: User = Depends(get_current_user)):
+def get_task_result(session_id: str, current_user: User = Depends(get_current_user)):
     data = get_storage().get_session(session_id)
     if data is None:
         raise HTTPException(status_code=404, detail={"error": "Session not found", "code": "NOT_FOUND"})
@@ -154,7 +171,7 @@ async def get_task_result(session_id: str, current_user: User = Depends(get_curr
     return present_session(data, current_user)
 
 @router.delete("/api/task/{session_id}")
-async def delete_task(session_id: str, current_user: User = Depends(require_super_admin)):
+def delete_task(session_id: str, current_user: User = Depends(require_super_admin)):
     try:
         deleted = get_storage().delete_session(session_id)
     except ConversationBusy:

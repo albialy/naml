@@ -21,6 +21,10 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
+class SessionQuota(ValueError):
+    pass
+
+
 class ConversationBusy(ValueError):
     pass
 
@@ -37,16 +41,26 @@ class Database:
         self.data_dir = Path(os.getenv("NAML_DATA_DIR", str(original_dir))).resolve()
         self.path = str(Path(path or os.getenv("DATABASE_PATH", str(self.data_dir / "naml.sqlite3"))).resolve())
         self.url = url or os.getenv("DATABASE_URL", "")
+        self.pool = None
+        if self.backend == "postgres" and not self.url:
+            raise ValueError("PostgreSQL requires DATABASE_URL")
+        if self.backend == "postgres":
+            from psycopg_pool import ConnectionPool
+            self.pool = ConnectionPool(self.url, min_size=1, max_size=int(os.getenv("DB_POOL_MAX_SIZE", "5")),
+                                       timeout=10, max_waiting=50, kwargs={"connect_timeout": 10})
         if self.backend == "sqlite":
             Path(self.path).parent.mkdir(parents=True, exist_ok=True)
             with sqlite3.connect(self.path, timeout=30) as conn:
                 conn.execute("PRAGMA journal_mode=WAL")
-        elif not self.url:
-            raise ValueError("PostgreSQL requires DATABASE_URL")
         with self.connection(write=True) as conn:
+            self.lock(conn, "schema:base:v1")
             conn.execute("CREATE TABLE IF NOT EXISTS naml_documents (key TEXT PRIMARY KEY, data TEXT NOT NULL)")
             conn.execute("CREATE TABLE IF NOT EXISTS naml_sessions (session_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at TEXT NOT NULL, status TEXT NOT NULL, data TEXT NOT NULL)")
             conn.execute("CREATE INDEX IF NOT EXISTS naml_sessions_user_date ON naml_sessions (user_id, created_at)")
+            conn.execute("CREATE INDEX IF NOT EXISTS naml_sessions_date ON naml_sessions (created_at DESC, session_id DESC)")
+        from agent_system.core import task_queue
+        task_queue.initialize(self)
+        self._initialize_conversation_index()
         self.import_legacy(Path(legacy_dir) if legacy_dir else original_dir)
 
     @contextmanager
@@ -57,8 +71,9 @@ class Database:
             if write:
                 conn.execute("BEGIN IMMEDIATE")
         else:
-            import psycopg
-            conn = psycopg.connect(self.url, connect_timeout=10)
+            with self.pool.connection() as conn:
+                yield conn
+            return
         try:
             yield conn
             conn.commit()
@@ -67,6 +82,33 @@ class Database:
             raise
         finally:
             conn.close()
+
+    def close(self):
+        if self.pool is not None:
+            self.pool.close()
+
+    def _initialize_conversation_index(self):
+        # Transactional, repeatable migration; summaries never contain message bodies.
+        with self.connection(write=True) as conn:
+            self.lock(conn, "migration:conversation_summaries:v1")
+            conn.execute("CREATE TABLE IF NOT EXISTS naml_conversations (conversation_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, updated_at TEXT NOT NULL, title TEXT NOT NULL, project_id TEXT, summary TEXT NOT NULL)")
+            conn.execute("CREATE INDEX IF NOT EXISTS naml_conversations_user_updated ON naml_conversations (user_id, updated_at DESC, conversation_id DESC)")
+            conn.execute("CREATE INDEX IF NOT EXISTS naml_conversations_project ON naml_conversations (user_id, project_id, updated_at DESC)")
+            conn.execute("CREATE TABLE IF NOT EXISTS naml_migrations (name TEXT PRIMARY KEY)")
+            if not self.execute(conn, "SELECT 1 FROM naml_migrations WHERE name=?", ("conversation_summaries:v1",)).fetchone():
+                cursor = self.execute(conn, "SELECT data FROM naml_documents WHERE key LIKE ?", ("conversation:%",))
+                while rows := cursor.fetchmany(100):
+                    for row in rows:
+                        self._index_conversation(conn, json.loads(row[0]))
+                self.execute(conn, "INSERT INTO naml_migrations (name) VALUES (?)", ("conversation_summaries:v1",))
+
+    def _index_conversation(self, conn, value):
+        summary = {k: v for k, v in value.items() if k not in ("messages", "branches")}
+        summary.setdefault("branch_id", "main")
+        summary.setdefault("revision", 0)
+        summary["message_count"] = len(value.get("messages", []))
+        self.execute(conn, "INSERT INTO naml_conversations (conversation_id,user_id,updated_at,title,project_id,summary) VALUES (?,?,?,?,?,?) ON CONFLICT (conversation_id) DO UPDATE SET user_id=excluded.user_id,updated_at=excluded.updated_at,title=excluded.title,project_id=excluded.project_id,summary=excluded.summary",
+                     (value["conversation_id"], value["user_id"], value["updated_at"], value.get("title", ""), value.get("project_id"), json.dumps(summary, ensure_ascii=False)))
 
     def execute(self, conn, sql, args=()):
         return conn.execute(sql.replace("?", "%s") if self.backend == "postgres" else sql, args)
@@ -82,6 +124,9 @@ class Database:
 
     def _put(self, conn, key, value):
         self.execute(conn, "INSERT INTO naml_documents (key,data) VALUES (?,?) ON CONFLICT (key) DO UPDATE SET data=excluded.data", (key, json.dumps(value, ensure_ascii=False)))
+
+        if key.startswith("conversation:"):
+            self._index_conversation(conn, value)
 
     def get_document(self, key, default=None):
         with self.connection() as conn:
@@ -102,6 +147,8 @@ class Database:
     def delete_document(self, key):
         with self.connection(write=True) as conn:
             self.lock(conn, key)
+            if key.startswith("conversation:"):
+                self.execute(conn, "DELETE FROM naml_conversations WHERE conversation_id=?", (key.split(":", 1)[1],))
             return self.execute(conn, "DELETE FROM naml_documents WHERE key=?", (key,)).rowcount > 0
 
     def _save_session(self, conn, data):
@@ -141,6 +188,14 @@ class Database:
 
     def save_session(self, data):
         with self.connection(write=True) as conn:
+            if data.get("_job_token"):
+                import time
+                sql = "SELECT token,state,lease_until FROM naml_jobs WHERE session_id=?"
+                if self.backend == "postgres":
+                    sql += " FOR UPDATE"
+                job = self.execute(conn, sql, (data["session_id"],)).fetchone()
+                if not job or job[0] != data["_job_token"] or job[1] != "running" or job[2] <= time.time():
+                    return False
             cid = data.get("conversation_id")
             if cid:
                 self.lock(conn, "conversation:" + cid)
@@ -207,6 +262,7 @@ class Database:
                         self._put(conn, key, conversation)
                     else:
                         self.execute(conn, "DELETE FROM naml_documents WHERE key=?", (key,))
+                        self.execute(conn, "DELETE FROM naml_conversations WHERE conversation_id=?", (cid,))
             return self.execute(conn, "DELETE FROM naml_sessions WHERE session_id=?", (session_id,)).rowcount > 0
 
     def _conversation_for_write(self, conn, cid, user_id, revision=None, branch_id=None):
@@ -258,11 +314,30 @@ class Database:
 
     def start_turn(self, data, conversation_id=None, project_id=None, *, action="send", message_id=None,
                    expected_revision=None, branch_id=None, interrupt_session_id=None, reference=None,
-                   images=(), image_source=None):
+                   images=(), image_source=None, request_key=None, fingerprint=None, queue=False, session_limit=0, quota_day=None):
         cid = conversation_id or str(uuid.uuid4())
         key = "conversation:" + cid
         data = copy.deepcopy(data)
         with self.connection(write=True) as conn:
+            if request_key:
+                request_key = data["user_id"] + ":" + request_key
+                self.lock(conn, "request:" + request_key)
+                replay = self.execute(conn, "SELECT fingerprint,session_id FROM naml_requests WHERE request_key=?", (request_key,)).fetchone()
+                if replay:
+                    if replay[0] != fingerprint:
+                        raise ConversationBusy("استُخدم معرّف الطلب لمحتوى مختلف.")
+                    row = self.execute(conn, "SELECT data FROM naml_sessions WHERE session_id=?", (replay[1],)).fetchone()
+                    if not row:
+                        raise ConversationBusy("حُذف الطلب السابق. استخدم معرّفًا جديدًا.")
+                    return json.loads(row[0]) | {"_replayed": True}
+            if session_limit and quota_day:
+                self.lock(conn, "quota:" + data["user_id"] + ":" + quota_day)
+                count = self.execute(conn, "SELECT COUNT(*) FROM naml_sessions WHERE user_id=? AND created_at>=? AND created_at<?", (data["user_id"], quota_day, quota_day + "~")).fetchone()[0]
+                if count >= session_limit:
+                    raise SessionQuota("بلغت حد الطلبات اليومي")
+            if queue:
+                from agent_system.core.task_queue import check_capacity
+                check_capacity(self, conn, data["user_id"])
             self.lock(conn, key)
             if conversation_id:
                 conversation = self._conversation_for_write(conn, cid, data["user_id"], expected_revision, branch_id)
@@ -330,17 +405,55 @@ class Database:
             chat.stash(conversation)
             self._put(conn, key, conversation)
             self._save_session(conn, data)
+            if request_key:
+                self.execute(conn, "INSERT INTO naml_requests (request_key,fingerprint,session_id) VALUES (?,?,?)", (request_key, fingerprint, data["session_id"]))
+            if queue:
+                from agent_system.core.task_queue import enqueue
+                enqueue(self, conn, data)
             return data
 
     def get_conversation(self, cid):
         return chat.public(self.get_document("conversation:" + cid))
 
-    def list_conversations(self, user_id):
+    def list_conversations(self, user_id, limit=None, offset=0, search="", project_id=None):
         with self.connection() as conn:
-            rows = self.execute(conn, "SELECT data FROM naml_documents WHERE key LIKE ?", ("conversation:%",)).fetchall()
-            conversations = [json.loads(row[0]) for row in rows]
-        summaries = [chat.public(c, summary=True) for c in conversations if c["user_id"] == user_id]
-        return sorted(summaries, key=lambda c: c["updated_at"], reverse=True)
+            sql = "SELECT summary FROM naml_conversations WHERE user_id=?"
+            args = [user_id]
+            if project_id is not None:
+                sql += " AND project_id=?"
+                args.append(project_id)
+            if search:
+                sql += " AND LOWER(title) LIKE LOWER(?) ESCAPE '!'"
+                args.append("%" + search.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%")
+            sql += " ORDER BY updated_at DESC, conversation_id DESC"
+            if limit is not None:
+                sql += " LIMIT ? OFFSET ?"
+                args.extend((limit, offset))
+            return [json.loads(row[0]) for row in self.execute(conn, sql, args).fetchall()]
+
+    def session_summaries(self, user_id=None, limit=30, offset=0):
+        fields = ["session_id", "conversation_id", "task_original", "status", "created_at", "confidence_final", "user_id"]
+        def column(field):
+            if field in ("session_id", "user_id", "status", "created_at"):
+                return field
+            return f"data::jsonb->>'{field}'" if self.backend == "postgres" else f"json_extract(data, '$.{field}')"
+        sql = "SELECT " + ",".join(map(column, fields)) + " FROM naml_sessions"
+        args = []
+        if user_id is not None:
+            sql += " WHERE user_id=?"
+            args.append(user_id)
+        sql += " ORDER BY created_at DESC,session_id DESC LIMIT ? OFFSET ?"
+        args.extend((limit, offset))
+        with self.connection() as conn:
+            result = [dict(zip(fields, row)) for row in self.execute(conn, sql, args).fetchall()]
+        for row in result:
+            if row["confidence_final"] is not None:
+                row["confidence_final"] = float(row["confidence_final"])
+        return result
+
+    def count_user_sessions(self, user_id, day):
+        with self.connection() as conn:
+            return self.execute(conn, "SELECT COUNT(*) FROM naml_sessions WHERE user_id=? AND created_at>=? AND created_at<?", (user_id, day, day + "~")).fetchone()[0]
 
     def import_legacy(self, directory):
         """One-time, transactional import; leave original JSON files untouched."""

@@ -1,8 +1,12 @@
 FROM node:20-slim AS frontend
 WORKDIR /app
 COPY package*.json ./
-RUN npm install
+RUN npm ci
 COPY . .
+ARG VITE_RUM_ENABLED=false
+ARG ASSET_BASE_URL=/
+ENV VITE_RUM_ENABLED=$VITE_RUM_ENABLED
+ENV ASSET_BASE_URL=$ASSET_BASE_URL
 RUN npm run build
 
 FROM python:3.12-slim

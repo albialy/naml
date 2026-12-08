@@ -1,3 +1,5 @@
+import { conversationPage } from "../../api/conversations";
+import { PageSkeleton } from "../ui/PageSkeleton";
 import { AntMark } from "../AntMark";
 import { useState } from "react";
 import {
@@ -32,12 +34,8 @@ export function AppLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const cache = useQueryClient();
-  const { data: chats = [] } = useQuery({
-    queryKey: ["conversations", user?.id],
-    queryFn: async () =>
-      (await apiClient.get("/conversations")).data as ConversationSummary[],
-    enabled: isAuthenticated,
-  });
+  const { data: page, isLoading } = useQuery(conversationPage(user?.id));
+  const chats = page?.items || [];
   if (!isAuthenticated) return <Navigate to="/login" replace />;
   const nav = [
     { to: "/", label: "الرئيسية", icon: Home },
@@ -122,7 +120,8 @@ export function AppLayout() {
               {c.title}
             </Link>
           ))}
-          {!chats.length && (
+          {isLoading && <PageSkeleton rows={2} />}
+          {!isLoading && !chats.length && (
             <p className="text-xs muted px-3 leading-6">
               ستجد محادثاتك هنا بعد البدء.
             </p>

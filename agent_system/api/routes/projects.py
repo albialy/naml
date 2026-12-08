@@ -88,7 +88,7 @@ def create_project(body:Create,user:User=Depends(get_current_user)):
 @router.get('/projects/{pid}')
 def project(pid:str,user:User=Depends(get_current_user)):
     p=run(lambda:service.get_project(pid,user.id))
-    return public(p, user) | {'conversations':[c for c in get_database().list_conversations(user.id) if c.get('project_id')==pid]}
+    return public(p, user) | {'conversations':get_database().list_conversations(user.id, project_id=pid)}
 
 @router.patch('/projects/{pid}')
 def update_project(pid:str,body:Update,user:User=Depends(get_current_user)):

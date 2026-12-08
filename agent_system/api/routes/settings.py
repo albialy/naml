@@ -38,7 +38,7 @@ class SystemSettingsModel(BaseModel):
     session_retention_days: Optional[int] = None
 
 @router.get("/api/settings")
-async def get_settings(current_user: User = Depends(require_super_admin)):
+def get_settings(current_user: User = Depends(require_super_admin)):
     settings = settings_manager.get_settings()
     settings["director"]["role_card"] = card_for(settings["director"], "director")
     for role, config in settings.get("workers", {}).items():
@@ -54,21 +54,21 @@ def update_execution(config: ExecutionPolicy, current_user: User = Depends(requi
     return {"success": True}
 
 @router.put("/api/settings/director")
-async def update_director(config: ModelConfigModel, current_user: User = Depends(require_super_admin)):
+def update_director(config: ModelConfigModel, current_user: User = Depends(require_super_admin)):
     success = settings_manager.update_director(config.model_dump(exclude_none=True), current_user.id)
     if not success:
         raise HTTPException(status_code=400, detail={"error": "Invalid model configuration", "code": "INVALID_CONFIG"})
     return {"success": True}
 
 @router.put("/api/settings/workers/{worker_type}")
-async def update_worker(worker_type: str, config: ModelConfigModel, current_user: User = Depends(require_super_admin)):
+def update_worker(worker_type: str, config: ModelConfigModel, current_user: User = Depends(require_super_admin)):
     success = settings_manager.update_worker(worker_type, config.model_dump(exclude_none=True), current_user.id)
     if not success:
         raise HTTPException(status_code=400, detail={"error": "Invalid worker configuration or worker not found", "code": "INVALID_CONFIG"})
     return {"success": True}
 
 @router.post("/api/settings/workers")
-async def add_worker(config: AddWorkerModel, current_user: User = Depends(require_super_admin)):
+def add_worker(config: AddWorkerModel, current_user: User = Depends(require_super_admin)):
     worker_conf = {
         "provider": config.provider,
         "model": config.model,
@@ -84,14 +84,14 @@ async def add_worker(config: AddWorkerModel, current_user: User = Depends(requir
     return {"success": True}
 
 @router.delete("/api/settings/workers/{worker_type}")
-async def delete_worker(worker_type: str, current_user: User = Depends(require_super_admin)):
+def delete_worker(worker_type: str, current_user: User = Depends(require_super_admin)):
     success = settings_manager.remove_worker(worker_type, current_user.id)
     if not success:
         raise HTTPException(status_code=400, detail={"error": "Worker not found or cannot delete last remaining worker", "code": "DELETE_FAILED"})
     return {"success": True}
 
 @router.put("/api/settings/system")
-async def update_system(config: SystemSettingsModel, current_user: User = Depends(require_super_admin)):
+def update_system(config: SystemSettingsModel, current_user: User = Depends(require_super_admin)):
     updates = {k: v for k, v in config.dict().items() if v is not None}
     success = settings_manager.update_system(updates, current_user.id)
     if not success:
@@ -99,7 +99,7 @@ async def update_system(config: SystemSettingsModel, current_user: User = Depend
     return {"success": True}
 
 @router.get("/api/settings/available-models")
-async def get_available_models(current_user: User = Depends(require_super_admin)):
+def get_available_models(current_user: User = Depends(require_super_admin)):
     return AVAILABLE_MODELS
 
 @router.get("/api/settings/test-connection/{provider}")
@@ -122,7 +122,7 @@ def test_connection(provider: str, current_user: User = Depends(require_super_ad
     return {"connected": connected, "latency_ms": latency_ms}
 
 @router.post("/api/settings/restore/{history_index}")
-async def restore_settings(history_index: int, current_user: User = Depends(require_super_admin)):
+def restore_settings(history_index: int, current_user: User = Depends(require_super_admin)):
     success = settings_manager.restore_history(history_index, current_user.id)
     if not success:
         raise HTTPException(status_code=400, detail={"error": "Restore failed or invalid history index", "code": "RESTORE_FAILED"})

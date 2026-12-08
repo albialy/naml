@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import type { Nodes } from "mdast";
@@ -39,11 +39,11 @@ const table: Components["table"] = ({ children }) => (
   <div className="answer-table"><table>{children}</table></div>
 );
 
-export function AnswerMarkdown({ children, components }: { children: string; components?: Components }) {
+export const AnswerMarkdown = memo(function AnswerMarkdown({ children, components }: { children: string; components?: Components }) {
   const content = useMemo(() => normalizeMath(children), [children]);
   return <div className="answer-markdown">
     <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]} components={{ table, ...components }}>
       {content}
     </ReactMarkdown>
   </div>;
-}
+});

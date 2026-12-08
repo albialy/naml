@@ -167,7 +167,7 @@ def request_proposal(project_id,user_id,automatic=False,runtime=None):
         return p
     p=db.mutate_document('project:'+project_id,claim)
     try:
-        conversations=[c for c in db.list_conversations(user_id) if c.get('project_id')==project_id]
+        conversations=db.list_conversations(user_id, project_id=project_id)
         messages=[]
         for c in reversed(conversations[:8]):
             for m in db.get_conversation(c['conversation_id'])['messages'][-12:]:

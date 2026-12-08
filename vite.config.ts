@@ -5,6 +5,8 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    // Set only to a public asset origin. API requests remain same-origin.
+    base: process.env.ASSET_BASE_URL || '/',
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {

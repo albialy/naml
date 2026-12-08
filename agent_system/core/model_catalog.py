@@ -4,7 +4,7 @@ from agent_system.core.settings_manager import AVAILABLE_MODELS
 from agent_system.core.connectors.errors import failure
 
 
-def catalog(provider):
+def _catalog(provider):
     endpoints = {
         "groq": "https://api.groq.com/openai/v1/models",
         "openrouter": "https://openrouter.ai/api/v1/models",
@@ -29,3 +29,8 @@ def replacements(settings):
         if config.get('provider')=='groq' and config.get('model') in RETIRED_GROQ:
             result.append({'role':name,'old':config['model'],'new':RETIRED_GROQ[config['model']]})
     return result
+
+
+def catalog(provider):
+    from agent_system.core.catalog_cache import cached_catalog
+    return cached_catalog(provider, os.getenv(f"{provider.upper()}_API_KEY"), lambda: _catalog(provider))

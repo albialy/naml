@@ -1,3 +1,6 @@
+import { postTask } from "../api/tasks";
+import type { Components } from "react-markdown";
+import { PageSkeleton } from "../components/ui/PageSkeleton";
 import { ChatImage } from "../components/ChatImage";
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useLocation } from 'react-router-dom';
@@ -17,6 +20,7 @@ function errorMessage(error: any) {
   const detail = error?.response?.data?.detail;
   return typeof detail === 'string' ? detail : detail?.error || 'تعذر تنفيذ الطلب. حاول مرة أخرى.';
 }
+const answerComponents: Components = {pre: ({children}) => <details className="my-3"><summary className="cursor-pointer text-sm text-sky-700">عرض الكود</summary><pre dir="ltr" className="text-left text-sm">{children}</pre></details>};
 const activeStates = ['pending', 'running', 'synthesizing'];
 
 type Turn = { images?: string[]; image_source?: string; task: string; response_detail: ResponseDetail; action?: 'send' | 'edit' | 'retry'; message_id?: string; interrupt_session_id?: string; reference?: {message_id: string; text: string} };
@@ -40,15 +44,18 @@ function ConversationWorkspace({ id }: { id: string }) {
   const bottom = useRef<HTMLDivElement>(null);
   const { data: conversation, isLoading, error } = useQuery({
     queryKey: key,
-    queryFn: async () => (await apiClient.get('/conversations/' + id)).data as Conversation,
+    staleTime: 0,
+    queryFn: async ({ signal }) => (await apiClient.get('/conversations/' + id, { signal })).data as Conversation,
     refetchInterval: query => activeStates.includes(query.state.data?.status || '') ? 1000 : false,
   });
   const refresh = async () => {
-    await cache.invalidateQueries({ queryKey: key });
-    await cache.invalidateQueries({ queryKey: ['conversations', user?.id] });
+    await Promise.all([
+      cache.invalidateQueries({ queryKey: key }),
+      cache.invalidateQueries({ queryKey: ['conversations', user?.id] }),
+    ]);
   };
   const send = useMutation({
-    mutationFn: async (request: Turn) => apiClient.post('/task', {
+    mutationFn: async (request: Turn) => postTask({
       ...request, conversation_id: id, branch_id: conversation?.branch_id,
       expected_revision: conversation?.revision,
     }),
@@ -93,7 +100,7 @@ function ConversationWorkspace({ id }: { id: string }) {
     lastBranch.current = conversation?.branch_id;
   }, [conversation?.branch_id]);
 
-  if (isLoading) return <p className="text-center py-20 muted">جارٍ تحميل المحادثة…</p>;
+  if (isLoading) return <PageSkeleton />;
   if (error || !conversation) return <div className="text-center py-20"><p className="mb-6">تعذر فتح المحادثة. تأكد من صلاحية الوصول.</p><Link to="/history" className="text-sky-700">العودة إلى المحادثات</Link></div>;
   const quote = (message_id: string, text: string) => {setReference({message_id, text: text.slice(0, 6000)});};
   const copy = async (messageId: string, content: string) => {
@@ -101,7 +108,7 @@ function ConversationWorkspace({ id }: { id: string }) {
   };
   const actionError = send.error || stop.error || changeBranch.error;
   const lastUserIndex = Math.max(0, conversation.messages.findIndex(m => m.id === latestId));
-  const articles = conversation.messages.map((message,index) => <article id={message.id} key={message.id} className={`scroll-mt-3 rounded-2xl p-4 md:p-5 border min-w-0 ${message.role === 'user' ? 'ml-4 md:ml-10 bg-white/60 border-sky-100' : 'bg-[#f7fbfe] border-sky-200/60'}`}>
+  const articles = conversation.messages.map((message,index) => <article style={{contentVisibility: "auto", containIntrinsicSize: "auto 220px"}} id={message.id} key={message.id} className={`scroll-mt-3 rounded-2xl p-4 md:p-5 border min-w-0 ${message.role === 'user' ? 'ml-4 md:ml-10 bg-white/60 border-sky-100' : 'bg-[#f7fbfe] border-sky-200/60'}`}>
             <div className="flex items-center justify-between gap-3 mb-3 text-sm"><span className="font-bold text-sky-700">{message.role === 'user' ? 'أنت' : '🐜 نمل'}</span><time className="text-[11px] muted">{new Date(message.created_at).toLocaleTimeString('ar-SA', {hour:'2-digit',minute:'2-digit'})}</time></div>
             {message.reference && <blockquote className="text-xs border-r-2 border-sky-400 pr-3 mb-3 text-slate-600 whitespace-pre-wrap max-h-28 overflow-auto">{message.reference.text}</blockquote>}
             {message.status === 'failed' && <p className="text-red-700 mb-3 text-sm">تعذر إكمال هذا الرد. يمكنك إعادة المحاولة.</p>}
@@ -121,7 +128,7 @@ function ConversationWorkspace({ id }: { id: string }) {
               const article = document.getElementById(message.id);
               if (owner && text && article?.contains(selection?.anchorNode || null) && article.contains(selection?.focusNode || null) && message.content.includes(text)) quote(message.id, text);
             }} className="leading-8 break-words [&_p]:mb-3 [&_h1]:text-2xl [&_h2]:text-xl [&_h3]:font-bold [&_pre]:overflow-auto [&_pre]:bg-slate-100 [&_pre]:p-4 [&_pre]:rounded-xl [&_a]:text-sky-700 [&_ul]:list-disc [&_ul]:pr-5">
-              {message.role === 'user' ? <p className="whitespace-pre-wrap">{message.content}</p> : <AnswerMarkdown components={{pre: ({children}) => <details className="my-3"><summary className="cursor-pointer text-sm text-sky-700">عرض الكود</summary><pre dir="ltr" className="text-left text-sm">{children}</pre></details>}}>{message.content}</AnswerMarkdown>}
+              {message.role === 'user' ? <p className="whitespace-pre-wrap">{message.content}</p> : <AnswerMarkdown components={answerComponents}>{message.content}</AnswerMarkdown>}
             </div>}
             {message.has_plan && <Link className="inline-block my-3 rounded-xl bg-sky-100 p-3 text-sm text-sky-800" to={"/simulation/plans/" + encodeURIComponent(message.session_id)}>فتح الخطة في المحاكاة</Link>}
             {!message.has_plan && message.role === "assistant" && message.simulation_suggested && <button type="button" className="block my-3 rounded-xl bg-sky-100 p-3 text-sm text-sky-800" onClick={()=>startExperiment(conversation.messages.slice(0,index).reverse().find(m=>m.role==="user")?.content||"")}>إعداد تجربة لهذا السؤال</button>}
@@ -161,6 +168,7 @@ function ConversationWorkspace({ id }: { id: string }) {
           {articles.slice(0, lastUserIndex)}
           <div className="space-y-4 min-h-[calc(100dvh-10rem)]">{articles.slice(lastUserIndex)}</div>
         </div>
+        {send.isPending && !send.variables?.action && <article aria-live="polite" className="rounded-2xl p-4 my-4 bg-white/60 border border-sky-100"><p className="whitespace-pre-wrap">{send.variables?.task}</p><span className="text-xs muted">جارٍ الإرسال…</span></article>}
         {running && <div className="py-5 flex items-center justify-between gap-3"><p role="status" className="text-sky-700 animate-pulse text-sm">نمل يُعدّ الرد…</p>{owner && <button type="button" disabled={pending} className="flex gap-2 items-center rounded-lg border bg-white px-3 py-2 text-sm" onClick={() => stop.mutate()}><Square size={14}/>{stop.isPending ? 'جارٍ الإيقاف…' : 'إيقاف الرد'}</button>}</div>}
         <div ref={bottom}/>
         {owner && <div className="sticky bottom-0 pt-4 pb-2 bg-[#eff7fc]/95 mt-4 rounded-t-2xl">

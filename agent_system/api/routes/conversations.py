@@ -1,6 +1,6 @@
 import base64
 import re
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Response, Query
 from agent_system.core.vision import image_key
 from pydantic import BaseModel, Field
 from agent_system.core.auth.middleware import get_current_user
@@ -13,12 +13,17 @@ router = APIRouter(prefix="/api/conversations")
 
 
 @router.get("")
-async def list_conversations(current_user: User = Depends(get_current_user)):
-    return get_database().list_conversations(current_user.id)
+def list_conversations(response: Response, current_user: User = Depends(get_current_user),
+                       limit: int = Query(30, ge=1, le=100), offset: int = Query(0, ge=0),
+                       search: str = Query("", max_length=200)):
+    rows = get_database().list_conversations(current_user.id, limit=limit + 1, offset=offset, search=search.strip())
+    response.headers["X-Has-More"] = str(len(rows) > limit).lower()
+    response.headers["Cache-Control"] = "private, no-store"
+    return rows[:limit]
 
 
 @router.get("/{conversation_id}")
-async def get_conversation(conversation_id: str, current_user: User = Depends(get_current_user)):
+def get_conversation(conversation_id: str, current_user: User = Depends(get_current_user)):
     conversation = get_database().get_conversation(conversation_id)
     if conversation is None:
         raise HTTPException(status_code=404, detail="المحادثة غير موجودة")
