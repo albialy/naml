@@ -1,3 +1,4 @@
+import { ContextPanel } from "./ContextPanel"
 import { Reading } from "./Reading"
 import { useEffect, useRef, useState } from "react"
 import { useMutation } from "@tanstack/react-query"
@@ -156,6 +157,9 @@ export function Workbench({
   return (
     <section className="sim-panel sim-builder">
       <h2>ما الذي تريد اختباره؟</h2>
+      <ContextPanel projectId={projectId} useText={text => {
+        if (!q.trim() || window.confirm("استبدال السؤال المكتوب بالمقاطع؟")) setQ(text)
+      }} />
       <Reading projectId={projectId} useText={text => {
         if (!q.trim() || window.confirm("استبدال السؤال المكتوب بنتيجة القراءة؟")) setQ(text)
       }} />
