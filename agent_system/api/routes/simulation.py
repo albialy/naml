@@ -9,10 +9,12 @@ from agent_system.simulation.catalog import describe
 from agent_system.simulation.schema import Experiment
 from .simulation_intake import router as intake
 from .reading import router as reading
+from .context_routes import router as context_routes
 
 router = APIRouter(prefix="/api/simulation")
 router.include_router(intake)
 router.include_router(reading)
+router.include_router(context_routes)
 
 @router.get("/status")
 def status(user: User = Depends(get_current_user)):
