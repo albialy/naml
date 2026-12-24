@@ -5,10 +5,14 @@ from agent_system.core.auth.middleware import get_current_user
 from agent_system.core.auth.models import User
 from agent_system.simulation import service
 from agent_system.simulation.schema import SaveScenario, RunRequest, template
+from agent_system.simulation.catalog import describe
+from agent_system.simulation.schema import Experiment
 from .simulation_intake import router as intake
+from .reading import router as reading
 
 router = APIRouter(prefix="/api/simulation")
 router.include_router(intake)
+router.include_router(reading)
 
 @router.get("/status")
 def status(user: User = Depends(get_current_user)):
@@ -41,3 +45,9 @@ def get_run(run_id: str, user: User = Depends(get_current_user)):
 @router.post("/runs/{run_id}/cancel")
 def cancel(run_id: str, user: User = Depends(get_current_user)):
     return service.cancel(user.id, run_id)
+
+
+@router.post("/describe")
+def describe_problem(body: Experiment, user: User = Depends(get_current_user)):
+    """Inspect data requirements and capabilities without saving or starting a run."""
+    return describe(body)

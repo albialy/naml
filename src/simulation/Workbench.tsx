@@ -1,3 +1,4 @@
+import { Reading } from "./Reading"
 import { useEffect, useRef, useState } from "react"
 import { useMutation } from "@tanstack/react-query"
 import { FileSpreadsheet, Paperclip } from "lucide-react"
@@ -155,6 +156,9 @@ export function Workbench({
   return (
     <section className="sim-panel sim-builder">
       <h2>ما الذي تريد اختباره؟</h2>
+      <Reading projectId={projectId} useText={text => {
+        if (!q.trim() || window.confirm("استبدال السؤال المكتوب بنتيجة القراءة؟")) setQ(text)
+      }} />
       {turns.length > 0 && (
         <div className="sim-turns" aria-live="polite">
           {turns.map((t, i) => (
@@ -291,3 +295,4 @@ export function Workbench({
     </section>
   )
 }
+

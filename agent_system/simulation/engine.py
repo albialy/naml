@@ -78,10 +78,11 @@ def once(spec: ProcessSpec, seed: int, check):
 
 def run_experiment(spec, repetitions=5, seed=42, check=lambda: None):
     if isinstance(spec, dict) and spec.get("schema_version") == 2:
-        from .methods import METHODS
-        if spec.get("kind") not in METHODS:
+        from .catalog import CATALOG
+        cap = CATALOG.get(spec.get("kind"))
+        if not cap or not cap.calculate:
             raise ValueError("لا تتوفر طريقة حساب لهذه الدراسة بعد")
-        model, calculate = METHODS[spec["kind"]]
+        model, calculate = cap.model, cap.calculate
         if repetitions != 1:
             raise ValueError("هذه التجربة حتمية وتُحسب مرة واحدة")
         check()
@@ -115,3 +116,4 @@ def run_experiment(spec, repetitions=5, seed=42, check=lambda: None):
             "unit": "minute", "seed": seed, "repetitions": repetitions,
             "summary": aggregate, "stations": stations, "trials": trials,
             "limitations": LIMITATIONS}
+
