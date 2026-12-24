@@ -61,6 +61,10 @@ app.include_router(projects.router)
 
 @app.on_event("startup")
 async def startup_event():
+    import threading
+    from agent_system.simulation import reader
+    app.state.reader_stop = threading.Event()
+    threading.Thread(target=reader.loop, args=(app.state.reader_stop,), daemon=True).start()
     # The shipped launcher runs one API process. Unfinished work from its
     # previous lifetime is kept as an interrupted turn, never silently lost.
     if not task_queue.enabled() and os.getenv("NAML_RECOVER_INTERRUPTED", "true").lower() == "true":
@@ -79,6 +83,9 @@ async def startup_event():
 
 @app.on_event("shutdown")
 def shutdown_event():
+    from agent_system.simulation import reader
+    app.state.reader_stop.set()
+    reader.wake.set()
     from agent_system.core.database import get_database
     get_database().close()
 
@@ -96,3 +103,4 @@ if os.path.exists(DIST_DIR):
         # API routes already handled above; serve index.html for everything else
         index_path = os.path.join(DIST_DIR, "index.html")
         return FileResponse(index_path, headers={"Cache-Control": "no-cache"})
+

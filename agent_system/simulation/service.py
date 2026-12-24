@@ -50,10 +50,23 @@ def public(doc):
         result["result"] = {k: raw[k] for k in allowed if k in raw} if raw else None
     return result
 
-def list_scenarios(user_id):
+def _owned_list(user_id, group):
     db = get_database()
-    ids = db.get_document("simulation:scenarios:" + user_id, [])
-    return [public(owned(db.get_document("simulation:scenario:" + sid), user_id)) for sid in reversed(ids)]
+    with db.connection() as conn:
+        ids = db._get(conn, f"simulation:{group}s:{user_id}", [])
+        if not ids:
+            return []
+        # Admission limits are 100 scenarios and 200 runs per account.
+        keys = [f"simulation:{group}:{item}" for item in reversed(ids)]
+        marks = ",".join("?" for _ in keys)
+        rows = db.execute(conn, f"SELECT key,data FROM naml_documents WHERE key IN ({marks})", tuple(keys))
+        docs = {key: json.loads(data) for key, data in rows}
+    return [owned(docs.get(key), user_id) for key in keys]
+
+
+def list_scenarios(user_id):
+    return [public(doc) for doc in _owned_list(user_id, "scenario")]
+
 
 def save_scenario(user_id, body: SaveScenario):
     db = get_database()
@@ -99,11 +112,8 @@ def comparison_scope(spec):
 
 
 def list_runs(user_id):
-    db = get_database()
-    ids = db.get_document("simulation:runs:" + user_id, [])
     rows = []
-    for rid in reversed(ids):
-        doc = owned(db.get_document("simulation:run:" + rid), user_id)
+    for doc in _owned_list(user_id, "run"):
         rows.append({k: doc.get(k) for k in ("id", "scenario_id", "project_id", "status", "created_at", "seed", "repetitions")} |
                     {"name": doc["spec"]["name"], "kind": doc["spec"].get("kind", "process"),
                      "scope": comparison_scope(doc["spec"]), "summary": (doc.get("result") or {}).get("summary"),
@@ -217,3 +227,4 @@ def finish(run_id, token, result=None, error_type=None):
         key_queue = ADAPTIVE_QUEUE if doc["spec"].get("kind") else QUEUE
         db._put(conn, key_queue, [rid for rid in db._get(conn, key_queue, []) if rid != run_id])
     return True
+
