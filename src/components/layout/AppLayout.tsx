@@ -22,7 +22,7 @@ import {
   Shield,
   Home,
   Globe,
-  FlaskConical,
+  FlaskConical, BookOpen,
 } from "lucide-react";
 import { useAuthStore } from "../../store/authStore";
 import { apiClient } from "../../api/client";
@@ -35,6 +35,8 @@ export function AppLayout() {
   const navigate = useNavigate();
   const cache = useQueryClient();
   const { data: page, isLoading } = useQuery(conversationPage(user?.id));
+  const {data:teams}=useQuery({queryKey:["research",user?.id],enabled:!!user?.id,
+    queryFn:async()=>(await apiClient.get("/research")).data})
   const chats = page?.items || [];
   if (!isAuthenticated) return <Navigate to="/login" replace />;
   const nav = [
@@ -42,6 +44,7 @@ export function AppLayout() {
     { to: "/history", label: "المحادثات", icon: MessageSquare },
     { to: "/projects", label: "المشاريع", icon: FolderOpen },
     { to: "/simulation", label: "المحاكاة", icon: FlaskConical },
+    ...(teams?.length || user?.role==="super_admin" ? [{to:"/research",label:"مراجعة الأبحاث",icon:BookOpen}]:[]),
     { to: "/browser", label: "المتصفح", icon: Globe },
     { to: "/settings", label: "الإعدادات", icon: Settings },
   ];
@@ -68,7 +71,7 @@ export function AppLayout() {
         />
       )}
       <aside
-        className={`glass rounded-[28px] w-64 flex flex-col fixed top-16 bottom-3 right-3 lg:top-5 lg:right-5 lg:bottom-5 z-40 p-5 ${open ? "flex" : "hidden lg:flex"}`}
+        className={`glass rounded-[28px] w-64 flex flex-col overflow-y-auto fixed top-16 bottom-3 right-3 lg:top-5 lg:right-5 lg:bottom-5 z-40 p-5 ${open ? "flex" : "hidden lg:flex"}`}
       >
         <Link
           to="/"

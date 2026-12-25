@@ -24,6 +24,7 @@ import "./index.css";
 
 
 
+const Research = lazy(()=>import("./pages/Research"));
 const PlanComparisonPage = lazy(() => import("./simulation/PlanComparison").then(m => ({ default: m.PlanComparisonPage })));
 const SimulationPage = lazy(() => import("./pages/SimulationPage").then(m => ({ default: m.SimulationPage })));
 const DirectionTrialPage = lazy(() => import("./pages/DirectionTrialPage").then(m => ({ default: m.DirectionTrialPage })));
@@ -61,6 +62,7 @@ export default function App() {
             <Route path="/result/:id" element={<ResultPage />} />
             <Route path="/conversation/:id" element={<ConversationPage />} />
             <Route path="/history" element={<HistoryPage />} />
+            <Route path="/research" element={<Research />} />
             <Route path="/simulation" element={<SimulationPage />} />
             <Route path="/simulation/plans/:source" element={<PlanComparisonPage />} />
             <Route path="/simulation/vision" element={<DirectionTrialPage visual />} />
@@ -84,3 +86,4 @@ export default function App() {
     </QueryClientProvider>
   );
 }
+

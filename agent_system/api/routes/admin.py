@@ -14,12 +14,15 @@ import json
 router = APIRouter()
 
 class CreateUserRequest(BaseModel):
+    reviewer: bool = False
+    temporary: bool = False
     username: str
     password: str
     role: str
     session_limit: int = 0
 
 class UpdateUserRequest(BaseModel):
+    reviewer: Optional[bool] = None
     is_active: Optional[bool] = None
     session_limit: Optional[int] = None
     role: Optional[str] = None
@@ -38,7 +41,13 @@ def create_user(request: CreateUserRequest, current_user: User = Depends(require
     except:
         raise HTTPException(status_code=400, detail={"error": "Invalid role", "code": "INVALID_ROLE"})
         
-    new_user = auth_manager.create_user(request.username, request.password, role, current_user.id, request.session_limit)
+    if request.reviewer and role != UserRole.USER:
+        raise HTTPException(400, "حساب المراجع يحتاج صلاحية مستخدم عادي")
+    if request.temporary or request.reviewer:
+        if not 12 <= len(request.password.strip()) <= 128 or not 3 <= len(request.username.strip()) <= 60:
+            raise HTTPException(400, "راجع طول كلمة المرور واسم المستخدم")
+    new_user = auth_manager.create_user(request.username, request.password, role, current_user.id,
+        request.session_limit, temporary=request.temporary or request.reviewer, reviewer=request.reviewer)
     if not new_user:
         raise HTTPException(status_code=400, detail={"error": "Username already exists or invalid request", "code": "USER_CREATION_FAILED"})
         
@@ -48,7 +57,7 @@ def create_user(request: CreateUserRequest, current_user: User = Depends(require
 
 @router.put("/api/admin/users/{user_id}")
 def update_user(user_id: str, request: UpdateUserRequest, current_user: User = Depends(require_super_admin)):
-    updates = {k: v for k, v in request.dict().items() if v is not None}
+    updates = {k: v for k, v in request.model_dump().items() if v is not None}
     success = auth_manager.update_user(user_id, current_user.id, updates)
     if not success:
         raise HTTPException(status_code=400, detail={"error": "User not found or cannot update self role/status", "code": "USER_UPDATE_FAILED"})

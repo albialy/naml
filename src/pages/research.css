@@ -1,0 +1,32 @@
+.nr{direction:rtl;text-align:start;color:#163651;line-height:1.75;max-width:1140px;margin:auto;overflow-wrap:anywhere;min-width:0}
+.nr *{box-sizing:border-box;min-width:0}
+.nr header,.nrrow{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+.nr header{margin-block:12px}
+.nr h1,.nr h2{margin:0;font-weight:750;line-height:1.55}
+.nr h1{font-size:clamp(24px,4vw,34px)}
+.nr h2{font-size:18px}
+.nr small{display:block;color:#46657b;font-size:14px}
+.nr a{color:#08618d;text-decoration:underline;text-underline-offset:4px}
+.nr button,.nr header span{font:inherit;font-weight:650;background:#075b8e;color:white;border:1px solid transparent;border-radius:13px;padding:9px 16px;cursor:pointer}
+.nr button:disabled{opacity:.55}
+.nr button.alt{color:#12537a;background:#fff;border-color:#c5deeb}
+.nr button:hover{filter:brightness(.94)}
+.nr header span{font-size:13px;background:#e0f5ee;color:#156654;cursor:default;padding:4px 12px}
+.nrbox,.nrintro{border:1px solid #cee2ed;background:#ffffffec;border-radius:21px;padding:clamp(14px,2vw,24px);margin:12px 0;box-shadow:0 5px 16px #2d638707}
+.nrintro{background:linear-gradient(115deg,#edf8fa,#d9efff);margin-block:22px}
+.nr p{white-space:pre-wrap;margin:8px 0}
+.nr summary{color:#145679;font-weight:650;cursor:pointer}
+.nr ol{list-style:decimal;padding-inline-start:24px}
+.nr label{display:block;margin:12px 0;font-size:15px;font-weight:600}
+.nr input:not([type=checkbox]),.nr textarea,.nr select{display:block;width:100%;background:#fafdff;border:1px solid #bdd5e3;border-radius:12px;padding:10px 12px;color:#153854;margin:5px 0;font:inherit;font-weight:400}
+.nr input[type=checkbox]{vertical-align:middle;width:18px;height:18px;accent-color:#086390}
+.nr textarea{min-height:92px;resize:vertical}
+.nr :focus-visible{outline:3px solid #298ab9;outline-offset:2px}
+.nr form>button{margin-top:12px}
+.nrcols{display:grid;grid-template-columns:minmax(205px,30%) minmax(0,1fr);gap:18px}
+.nrcols article{margin:4px 0}
+.nr button.nrpick{width:100%;text-align:start;display:block;margin-top:10px;background:#fff;color:#163651;border-color:#d5e6ef}
+.nr button.nrpick[aria-pressed=true]{background:#e3f4ff;border-color:#699ebc}
+.nrevent,.nr article form{border-top:1px solid #d5e6ef;margin-top:18px;padding-top:16px}
+.nrnotice:not(:empty){background:#edf6fc;padding:10px;margin-block:10px}
+@media(max-width:900px){.nrcols{grid-template-columns:1fr}.nrcols>div:first-child{max-height:300px;overflow:auto}.nr button{font-size:14px}}

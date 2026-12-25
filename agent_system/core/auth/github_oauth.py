@@ -108,7 +108,7 @@ def _consume_pending(key, raw):
 
 def check_password(user, password):
     return bool(user and user.is_active and isinstance(password, str)
-                and hmac.compare_digest(user.password_hash, auth_manager._hash_password(password)))
+                and auth_manager.matches(user.password_hash, password))
 
 
 def begin(config, old=None, user=None, session_key=None):
@@ -218,7 +218,7 @@ def account(user):
     linked = next((v for v in identities.values() if v["user_id"] == user.id), None)
     return {"enabled": configuration() is not None, "linked": bool(linked),
             "login": linked["login"] if linked else None,
-            "password_login": bool(re.fullmatch(r"[a-f0-9]{64}", user.password_hash))}
+            "password_login": bool(re.fullmatch(r"[a-f0-9]{64}", user.password_hash) or user.password_hash.startswith("pbkdf2_sha256$"))}
 
 
 def unlink(user_id, password):

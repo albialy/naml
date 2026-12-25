@@ -1,5 +1,7 @@
 import hashlib
 import uuid
+import secrets
+import hmac
 from datetime import datetime, timedelta, timezone
 from typing import Optional, List
 from agent_system.core.auth.models import User, UserRole, AuthToken
@@ -19,6 +21,16 @@ class AuthManager:
     def _hash_password(self, password):
         # Keep compatibility with existing accounts; password hardening is separate.
         return hashlib.sha256(password.encode()).hexdigest()
+
+    def secure_hash(self, password, salt=None):
+        salt = salt or secrets.token_hex(16)
+        digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), 600000)
+        return f"pbkdf2_sha256${salt}${digest.hex()}"
+
+    def matches(self, stored, password):
+        if stored.startswith("pbkdf2_sha256$"):
+            return hmac.compare_digest(stored, self.secure_hash(password, stored.split("$")[1]))
+        return hmac.compare_digest(stored, self._hash_password(password))
 
     def _decode(self, data):
         if not data:
@@ -46,17 +58,21 @@ class AuthManager:
             return users
         self.database.mutate_document("users", save, {})
 
-    def create_user(self, username, password, role, created_by_id, session_limit=0):
+    def create_user(self, username, password, role, created_by_id, session_limit=0, *, temporary=False, reviewer=False):
         creator = self.get_user(created_by_id)
         if not creator or creator.role != UserRole.SUPER_ADMIN or not username.strip() or not password or session_limit < 0:
             return None
-        user = User(id=str(uuid.uuid4()), username=username.strip(), password_hash=self._hash_password(password), role=role, is_active=True, created_at=datetime.now(timezone.utc).isoformat(), last_login="", session_limit=session_limit)
+        user = User(id=str(uuid.uuid4()), username=username.strip(), password_hash=self.secure_hash(password), role=role, is_active=True, created_at=datetime.now(timezone.utc).isoformat(), last_login="", session_limit=session_limit)
         created = False
         def create(users):
             nonlocal created
             if any(u["username"] == user.username for u in users.values()):
                 return users
             users[user.id] = user.to_dict()
+            if temporary:
+                users[user.id]["pending_password"] = True
+            if reviewer:
+                users[user.id]["review_owner"] = created_by_id
             created = True
             return users
         self.database.mutate_document("users", create, {})
@@ -70,11 +86,11 @@ class AuthManager:
 
     def login(self, username, password):
         user = self.get_user_by_username(username)
-        if not user or not user.is_active or user.password_hash != self._hash_password(password):
+        if not user or not user.is_active or not self.matches(user.password_hash, password):
             return None
-        return self.issue_token_for_user(user.id)
+        return self.issue_token_for_user(user.id, expected_hash=user.password_hash)
 
-    def issue_token_for_user(self, user_id, github_identity=None):
+    def issue_token_for_user(self, user_id, github_identity=None, expected_hash=None):
         """Internal session issuance after a password or verified OAuth identity."""
         created_at = datetime.now(timezone.utc)
         token = AuthToken(token=str(uuid.uuid4()), user_id=user_id, expires_at=created_at + timedelta(hours=24), created_at=created_at)
@@ -88,6 +104,8 @@ class AuthManager:
             users = self.database._get(conn, "users", {})
             user = self._decode(users.get(user_id))
             if not user or not user.is_active:
+                return None
+            if users[user_id].get("pending_password") or (expected_hash and user.password_hash != expected_hash):
                 return None
             if github_identity is not None:
                 identity = self.database._get(conn, "github_identities", {}).get(github_identity)
@@ -107,7 +125,10 @@ class AuthManager:
         if datetime.now(timezone.utc) > datetime.fromisoformat(data["expires_at"]):
             self.database.delete_document(key)
             return None
-        user = self.get_user(data["user_id"])
+        record = self.database.get_document("users", {}).get(data["user_id"], {})
+        if record.get("pending_password") or record.get("revoked_at","") > data.get("created_at",""):
+            return None
+        user = self._decode(record)
         return user if user and user.is_active else None
 
     def logout(self, token):
@@ -120,10 +141,21 @@ class AuthManager:
 
     def change_password(self, user_id, old_password, new_password):
         user = self.get_user(user_id)
-        if not user or not new_password or user.password_hash != self._hash_password(old_password):
+        if not user or not new_password or not self.matches(user.password_hash, old_password):
             return False
-        user.password_hash = self._hash_password(new_password)
-        self._save_user(user, ["password_hash"])
+        if old_password == new_password:
+            return False
+        new_hash = self.secure_hash(new_password)
+        def update(users):
+            row = users.get(user_id)
+            if not row or not row["is_active"] or row["password_hash"] != user.password_hash:
+                raise ValueError("Account changed")
+            row.update(password_hash=new_hash, pending_password=False, revoked_at=datetime.now(timezone.utc).isoformat())
+            return users
+        try:
+            self.database.mutate_document("users", update, {})
+        except ValueError:
+            return False
         self._log_activity("CHANGE_PASSWORD", user_id)
         return True
 
@@ -152,9 +184,22 @@ class AuthManager:
         def update(users):
             nonlocal changed
             if user_id in users:
+                row = users[user_id]
+                if "reviewer" in updates:
+                    if (row.get("review_owner") not in (None,requesting_user_id)
+                            or updates.get("role", row["role"]) != UserRole.USER):
+                        return users
+                    if updates["reviewer"]:
+                        row["review_owner"] = requesting_user_id
+                    else:
+                        row.pop("review_owner",None)
+                if updates.get("role",row["role"]) != UserRole.USER:
+                    row.pop("review_owner",None)
                 for key in ("role", "is_active", "session_limit"):
                     if key in updates:
                         users[user_id][key] = updates[key]
+                if updates.get("is_active") is False or "role" in updates:
+                    users[user_id]["revoked_at"] = datetime.now(timezone.utc).isoformat()
                 changed = True
             return users
         self.database.mutate_document("users", update, {})
@@ -182,3 +227,4 @@ class AuthManager:
 
 
 auth_manager = AuthManager()
+

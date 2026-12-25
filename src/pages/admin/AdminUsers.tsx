@@ -1,94 +1,59 @@
-import { useQuery } from "@tanstack/react-query";
-import { apiClient } from "../../api/client";
-import { endpoints } from "../../api/endpoints";
-import { Card, CardContent } from "../../components/ui/Card";
-import { Badge } from "../../components/ui/Badge";
-import { Button } from "../../components/ui/Button";
-import { UserRole } from "../../types";
+import {useState} from "react"
+import {useQuery,useQueryClient} from "@tanstack/react-query"
+import {Link} from "react-router-dom"
+import {apiClient} from "../../api/client"
+import {useAuthStore} from "../../store/authStore"
+import type {User} from "../../types"
+import "../research.css"
 
-export function AdminUsers() {
-  const { data: users, isLoading } = useQuery({
-    queryKey: ["admin_users"],
-    queryFn: async () => {
-      const res = await apiClient.get(endpoints.admin.users);
-      return res.data;
-    },
-  });
-
-  return (
-    <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <div>
-          <h1 className="text-2xl font-bold mb-2">المستخدمون</h1>
-          <p className="text-[#617991] text-sm">
-            إدارة مستخدمي النظام وصلاحياتهم.
-          </p>
-        </div>
-        <Button>إضافة مستخدم</Button>
+type Account=User & {review_owner?:string;pending_password?:boolean}
+export function AdminUsers(){
+  const me=useAuthStore(s=>s.user?.id)
+  const cache=useQueryClient()
+  const [open,setOpen]=useState(false)
+  const [busy,setBusy]=useState(false)
+  const [notice,setNotice]=useState("")
+  const {data=[],isLoading,isError}=useQuery<Account[]>({queryKey:["admin_users",me],
+    queryFn:async()=>(await apiClient.get("/admin/users")).data})
+  async function save(body:object,id?:string){
+    setBusy(true);setNotice("")
+    try{
+      if(id) await apiClient.put("/admin/users/"+id,body)
+      else await apiClient.post("/admin/users",body)
+      setOpen(false)
+      setNotice(id?"تم تحديث الصلاحيات":"تم إنشاء الحساب. يجب تغيير كلمة المرور المؤقتة عند أول دخول.")
+      await Promise.all(["admin_users","research","board"].map(k=>cache.invalidateQueries({queryKey:[k]})))
+    }catch{setNotice(id?"تعذر التحديث. راجع الصلاحيات.":"تعذر إنشاء الحساب. راجع البيانات وجرّب اسمًا غير مستخدم.")}
+    finally{setBusy(false)}
+  }
+  return <div className="nr" dir="rtl">
+    <header><div><small>إدارة النظام</small><h1>المستخدمون</h1></div>
+    <button disabled={busy} onClick={()=>{setOpen(!open);setNotice("")}}>{open?"إلغاء":"+ إضافة مستخدم"}</button></header>
+    {open&&<form className="nrbox" onSubmit={e=>{
+      e.preventDefault()
+      const f=new FormData(e.currentTarget)
+      void save({username:f.get("name"),password:f.get("password"),role:"user",temporary:true,reviewer:f.has("review")})
+    }}>
+      <h2>حساب مستخدم عادي</h2>
+      <label>اسم المستخدم<input name="name" required autoComplete="off" minLength={3} maxLength={60}/></label>
+      <label>كلمة مرور مؤقتة · 12 حرفًا على الأقل<input name="password" type="password" autoComplete="new-password" required minLength={12} maxLength={128}/></label>
+      <label><input type="checkbox" name="review"/> السماح بمراجعة الأبحاث معي</label>
+      <small>الصلاحية اختيارية. لا تفتح للمستخدم مشاريعك أو محادثاتك. سلّمه كلمة المرور على قناة خاصة.</small>
+      <button disabled={busy}>إنشاء الحساب</button>
+    </form>}
+    <p role="status">{notice||(isError?"تعذر تحميل الحسابات":isLoading?"جارٍ التحميل…":"")}</p>
+    {data.map(u=><section className="nrbox" key={u.id}>
+      <header><h2><bdi>{u.username}</bdi></h2><span>{u.is_active?(u.pending_password?"بانتظار أول دخول":"نشط"):"موقوف"}</span></header>
+      <small>{u.role==="user"?"مستخدم عادي":u.role==="operator"?"مشغّل":"مدير أعلى"} {u.review_owner?" · مراجعة الأبحاث":""} · حد الجلسات {u.session_limit<=0?"غير محدود":u.session_limit}</small>
+      <div className="nrrow">
+        {u.role==="user"&&(!u.review_owner||u.review_owner===me)&&<button className="alt" disabled={busy} onClick={()=>{
+          if(!u.review_owner||window.confirm("سحب صلاحية المراجعة؟ ستبقى بيانات المراجعة محفوظة عند إعادة منحها."))void save({reviewer:!u.review_owner},u.id)
+        }}>{u.review_owner?"سحب صلاحية المراجعة":"منح صلاحية المراجعة"}</button>}
+        {u.review_owner===me&&u.is_active&&<Link to={"/research?member="+u.id}>مساحة المراجعة</Link>}
+        {u.id!==me&&u.role==="user"&&<button className="alt" disabled={busy} onClick={()=>{
+          if(!u.is_active||window.confirm("إيقاف الحساب وإنهاء صلاحية جلساته؟"))void save({is_active:!u.is_active},u.id)
+        }}>{u.is_active?"إيقاف الحساب":"تفعيل الحساب"}</button>}
       </div>
-
-      <Card>
-        <CardContent className="p-0">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm text-right">
-              <thead className="bg-[#edf6fc] text-[#617991] uppercase border-b border-[#cbddea]">
-                <tr>
-                  <th className="px-6 py-4 font-medium">اسم المستخدم</th>
-                  <th className="px-6 py-4 font-medium">الصلاحية</th>
-                  <th className="px-6 py-4 font-medium">الحالة</th>
-                  <th className="px-6 py-4 font-medium">الحد الأقصى للجلسات</th>
-                  <th className="px-6 py-4 font-medium">إجراءات</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#cbddea]">
-                {isLoading ? (
-                  <tr>
-                    <td colSpan={5} className="text-center py-8">
-                      جاري التحميل...
-                    </td>
-                  </tr>
-                ) : (
-                  Array.isArray(users) &&
-                  users.map((user: any) => (
-                    <tr
-                      key={user.id}
-                      className="hover:bg-[#edf6fc]/50 transition-colors"
-                    >
-                      <td className="px-6 py-4 font-medium">{user.username}</td>
-                      <td className="px-6 py-4">
-                        <Badge
-                          variant={
-                            user.role === "super_admin" ? "warning" : "default"
-                          }
-                        >
-                          {user.role}
-                        </Badge>
-                      </td>
-                      <td className="px-6 py-4">
-                        <Badge variant={user.is_active ? "success" : "danger"}>
-                          {user.is_active ? "نشط" : "موقوف"}
-                        </Badge>
-                      </td>
-                      <td className="px-6 py-4">
-                        {user.session_limit === -1
-                          ? "غير محدود"
-                          : user.session_limit}
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="flex gap-2">
-                          <Button variant="ghost" size="sm">
-                            تعديل
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
-  );
+    </section>)}
+  </div>
 }
