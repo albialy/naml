@@ -92,3 +92,35 @@ def test_price_and_provider_consent(ctx,monkeypatch):
     monkeypatch.setenv("NAML_CONTEXT_USD_LARGE","0")
     assert client.post(url+"/ask",json=data).status_code==200
     assert factory.call_args.args[0]=="large"
+
+
+def test_private_audit_and_reason(ctx):
+    client,user,factory=ctx
+    answer=client.post(url+"/ask",json=data).json()
+    assert "audit" not in answer
+    vote=dict(receipt=answer["receipt"],useful=False,issue="math")
+    assert client.post(url+"/rate",json={**vote,"issue":"invalid"}).status_code==422
+    assert client.post(url+"/rate",json=vote).json()=={"saved":True}
+    user.role=routes.UserRole.SUPER_ADMIN
+    answer=client.post(url+"/ask",json=data).json()
+    assert answer["audit"]["tokens"]==50
+    assert answer["audit"]["route"]=="large"
+    assert set(answer["audit"]["before"])=={"small","large"}
+    vote.update(receipt=answer["receipt"],issue="scope")
+    response=client.post(url+"/rate",json=vote).json()
+    assert response["priorities"]["large"] < answer["audit"]["after"]["large"]
+    assert client.post(url+"/rate",json=vote).status_code==409
+    assert client.post(url+"/ask",json=data).json()["audit"]["issues"]=={"math":1}
+
+
+def test_strict_math(ctx):
+    client,_,factory=ctx
+    factory.return_value.complete.return_value='{"inputs":[[1,"15","عامل"],[0,"3","عامل"]],"steps":[["add",1,2]]}'
+    payload={**data,"arithmetic":True,"question":"أضف 3 عمال"}
+    result=client.post(url+"/ask",json=payload).json()
+    assert result["answer"]==""
+    assert result["calculation"][-1]["value"]=="18"
+    assert factory.return_value.complete.call_args.args[0]==routes.math_program.PROMPT
+    factory.return_value.complete.return_value=valid
+    assert client.post(url+"/ask",json=payload).status_code==502
+    assert factory.call_count==2
