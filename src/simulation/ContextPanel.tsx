@@ -1,10 +1,34 @@
+import { Capacity, RichText } from "./Output"
+import { relevant } from "./capacity"
 import { useEffect, useRef, useState } from "react"
 import { useAuthStore } from "../store/authStore"
 import { apiClient } from "../api/client"
 import { problem } from "./types"
 
 type Hit = {name:string; line:number; end:number; body:string}
-type Result = {answer:string; quotes:{id:number; text:string}[]; receipt:string}
+type Scores = Record<string,number>
+type Audit = {route:string;model:string;seconds:number;tokens:number|null;before:Scores;after:Scores;rating?:Scores;issues:Scores}
+const reasons = {scope:"نطاق القيد", math:"الحساب", sources:"المصادر", format:"التنسيق", other:"أخرى"}
+type Step = {source:number|null;formula:string;value:string;unit:string}
+function ArithmeticReport({rows,hits}:{rows:Step[];hits:Hit[]}){
+  const last=rows[rows.length-1]
+  return <>
+    <div className="nm-top"><strong>نتيجة الحساب</strong><span>تنفيذ برمجي</span></div>
+    <div className="nm-verdict" role="status"><bdi dir="ltr">{last.value}</bdi> <bdi>{last.unit}</bdi></div>
+    <p>طابق نمل الأرقام مع النص ونفّذ العمليات. راجع اختيار القيم والوحدات ومدى ملاءمة الخطوات لسؤالك.</p>
+    <details open><summary>كيف تم الوصول إلى النتيجة؟</summary>
+      <div className="nm-scroll"><table><thead><tr><th>المرجع</th><th>المدخل أو العملية</th><th>القيمة</th><th>الوحدة</th></tr></thead>
+        <tbody>{rows.map((r,i)=><tr key={i}>
+          <td><bdi dir="ltr">#{i+1}</bdi></td>
+          <td>{r.source===null?<bdi dir="ltr">{r.formula}</bdi>:<>{r.source===0?"السؤال":"المقطع "+r.source} · <bdi dir="ltr">{r.formula}</bdi></>}</td>
+          <td><bdi dir="ltr">{r.value}</bdi></td><td>{r.unit||"—"}</td>
+        </tr>)}</tbody></table></div>
+      <small>يشير كل رمز # إلى صف سابق. تُعرض بعض النتائج ككسور دقيقة.</small>
+    </details>
+    <details><summary>المقاطع المرسلة</summary>{hits.map((h,i)=><blockquote key={i}>{i+1} · <bdi>{h.name}</bdi> · السطور {h.line}–{h.end}<br/>{h.body}</blockquote>)}</details>
+  </>
+}
+type Result = {calculation?:Step[];audit?:Audit; answer:string; quotes:{id:number; text:string}[]; receipt:string}
 const base="/simulation/context"
 async function disk(key:string, files?:File[] | null):Promise<File[]> {
   return new Promise((resolve,reject)=>{
@@ -78,18 +102,25 @@ export function ContextPanel({projectId,useText}:{projectId:string|null;useText:
     }catch{setNotice("تعذر تحديث التخزين المحلي.")}
     finally{setBusy("")}
   }
-  async function ask(){
+  async function ask(arithmetic=false){
     if(!window.confirm("سيُرسل السؤال ونص المقاطع المحددة إلى خادم نمل ثم إلى خدمة واحدة من "+services.join(" أو ")+" وقد تُحسب تكلفة. هل توافق؟"))return
-    setBusy("جارٍ التحقق من الاقتباسات…");setResult(null);setNotice("")
-    try{setResult((await apiClient.post(base+"/ask",{question:q,excerpts:selected.map(h=>h.body),confirmed:true,services},{params,timeout:52000})).data)}
+    setNegative(false);setBusy(arithmetic?"جارٍ إعداد برنامج الحساب وتنفيذه…":"جارٍ التحقق من الاقتباسات…");setResult(null);setNotice("")
+    try{const reply=(await apiClient.post(base+"/ask",{arithmetic,question:q,excerpts:selected.map(h=>h.body),confirmed:true,services},{params,timeout:52000})).data
+      if(arithmetic && (!Array.isArray(reply.calculation)||!reply.calculation.length)){
+        setNotice("لم يرد سجل تنفيذ. لن تُعرض نتيجة حسابية.")
+        return
+      }
+      setResult(reply)
+    }
     catch(e){setNotice(problem(e))}
     finally{setBusy("")}
   }
-  async function rate(useful:boolean){
+  const [negative,setNegative]=useState(false)
+  async function rate(useful:boolean,issue?:string){
     setBusy("جارٍ تسجيل التقييم…")
     try{
-      await apiClient.post(base+"/rate",{receipt:result?.receipt,useful},{params})
-      setResult(r=>r&&{...r,receipt:""});setNotice("تم تحديث تفضيلات المسار لهذا المشروع.")
+      const {data}=await apiClient.post(base+"/rate",{receipt:result?.receipt,useful,issue},{params})
+      setResult(r=>r&&{...r,receipt:"",audit:r.audit?{...r.audit,rating:data.priorities}:undefined});setNotice("تم تحديث تفضيلات المسار لهذا المشروع.")
     }catch(e){setNotice(problem(e))}
     finally{setBusy("")}
   }
@@ -117,13 +148,36 @@ export function ContextPanel({projectId,useText}:{projectId:string|null;useText:
         <p>حددت {selected.length} مقطعًا. نقلها للمسودة لا يرسلها حتى تضغط إرسال في محادثة المحاكاة.</p>
         <button className="sim-chip" type="button" disabled={draft.length>6000} onClick={()=>useText(draft)}>نقل المقاطع إلى مسودة السؤال</button>
         {draft.length>6000 && <p>قلّل المقاطع لتناسب حد ٦٠٠٠ حرف.</p>}
-        {!!services.length && <button className="sim-chip" type="button" onClick={ask}>تحليل خارجي للمقاطع المحددة</button>}
+        {relevant(q) && <Capacity key={JSON.stringify([q,ids])} question={q} excerpts={selected.map(h=>h.body)} />}
+        {!!services.length && <section className="nm-card">
+          <div className="nm-top"><strong>استخدام المقاطع المحددة</strong><span>خدمة خارجية</span></div>
+          <p>للحساب اطلب نتيجة واحدة بأرقام صريحة ووحدات متسقة. يقترح النموذج العمليات وينفّذها خادم نمل.</p>
+          <div className="nm-actions"><button className="nm-primary" type="button" onClick={()=>ask(true)}>حساب صارم</button>
+          <button className="sim-chip" type="button" onClick={()=>ask()}>تحليل خارجي للمقاطع المحددة</button></div>
+          <small>التحليل النصي لا يتحقق من الأرقام. يتطلب كل خيار موافقتك قبل الإرسال.</small>
+        </section>}
       </>}
-      {result && <article>
-        <p className="whitespace-pre-wrap break-words">{result.answer}</p>
-        {result.quotes.map(r=><blockquote key={r.id} className="my-2 break-words">[{r.id}] {selected[r.id-1]?.name} · «{r.text}»</blockquote>)}
-        <p>تحقّق نمل من وجود الاقتباسات في النص. راجع صحة الاستنتاج بنفسك.</p>
-        {result.receipt && <><button type="button" className="sim-chip" onClick={()=>rate(true)}>مفيد</button><button type="button" className="sim-chip" onClick={()=>rate(false)}>غير مفيد</button></>}
+      {result && <article className="nm-card">
+        {result.calculation?<ArithmeticReport rows={result.calculation} hits={selected}/>:<>
+        <div className="nm-top"><strong>تحليل المقاطع</strong><span>تمت مطابقة الاقتباسات</span></div>
+        <small>راجع الاستنتاجات والأرقام. التحقق هنا يخص نصوص الاقتباسات فقط.</small>
+        <RichText text={result.answer}/>
+        <details><summary>المصادر والاقتباسات ({result.quotes.length})</summary>
+        {result.quotes.map(r=><blockquote key={r.id}><bdi>[{r.id}] {selected[r.id-1]?.name}</bdi> · السطور {selected[r.id-1]?.line}–{selected[r.id-1]?.end}<br/>«{r.text}»</blockquote>)}</details>
+        </>}
+        {result.audit && <details><summary>تفاصيل التنفيذ للمدير</summary>
+          <p><bdi>{result.audit.model}</bdi> · {result.audit.seconds} ثانية · {result.audit.tokens??"غير مسجّل"} توكن</p>
+          <small>اختير أعلى مسار متاح قبل الطلب. تراعي الأولوية سجل الأداء والزمن والاستهلاك وتكلفة الطلب المقدرة إن ضُبطت. هذه الأرقام أوزان للمقارنة، وليست نسبة ثقة أو فاتورة.</small>
+          <div className="nm-scroll"><table><thead><tr><th>المسار</th><th>قبل الطلب</th><th>بعد الرد</th><th>بعد التقييم</th></tr></thead>
+          <tbody>{Object.entries(result.audit.before).map(([k,v])=><tr key={k}><td>{k===result.audit?.route?"✓ ":""}{k}</td><td>{v}</td><td>{result.audit?.after[k]}</td><td>{result.audit?.rating?.[k]??"—"}</td></tr>)}</tbody></table></div>
+          {Object.entries(result.audit.issues).map(([k,n])=><small key={k}>{reasons[k as keyof typeof reasons]} · {n} </small>)}
+        </details>}
+        {result.receipt && <div className="nm-actions">
+          <button type="button" className="sim-chip" onClick={()=>rate(true)}>مفيد</button>
+          <button type="button" className="sim-chip" onClick={()=>setNegative(!negative)}>غير مفيد</button>
+        </div>}
+        {negative && result.receipt && <div><p>ما سبب التقييم؟ اختر لتسجيله.</p>
+          {Object.entries(reasons).map(([k,label])=><button type="button" className="sim-chip" key={k} onClick={()=>rate(false,k)}>{label}</button>)}</div>}
       </article>}
     </fieldset>
     <p role="status">{busy||notice}</p>

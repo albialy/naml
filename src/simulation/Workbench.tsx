@@ -1,3 +1,4 @@
+import { RichText, Capacity } from "./Output"
 import { ContextPanel } from "./ContextPanel"
 import { Reading } from "./Reading"
 import { useEffect, useRef, useState } from "react"
@@ -163,12 +164,16 @@ export function Workbench({
       <Reading projectId={projectId} useText={text => {
         if (!q.trim() || window.confirm("استبدال السؤال المكتوب بنتيجة القراءة؟")) setQ(text)
       }} />
+      <details className="sim-panel">
+        <summary className="cursor-pointer font-bold">حاسبة المحطات المتوازية</summary>
+        <Capacity key={q} question={q} excerpts={[]}/>
+      </details>
       {turns.length > 0 && (
         <div className="sim-turns" aria-live="polite">
           {turns.map((t, i) => (
             <div key={i}>
               <strong>{t.q}</strong>
-              <p>{t.a}</p>
+              <RichText text={t.a}/>
             </div>
           ))}
         </div>

@@ -1,3 +1,4 @@
+import { RichText } from "./Output"
 import { useEffect, useState } from "react"
 import { useAuthStore } from "../store/authStore"
 import { apiClient } from "../api/client"
@@ -109,7 +110,7 @@ export function Reading({ projectId, useText }: { projectId: string | null; useT
         </>}
         {j.message && <p>{j.message}</p>}
         {j.answer && <>
-          <div className="max-h-80 overflow-auto whitespace-pre-wrap" dir="auto">{j.answer}</div>
+          <div className="max-h-80 overflow-auto"><RichText text={j.answer}/></div>
           {j.usage_usd != null && <p>المدخلات {j.input_tokens} · المخرجات {j.output_tokens} · تكلفة تقريبية {j.usage_usd.toFixed(6)} دولار</p>}
           <p className="sim-note">راجع الأرقام قبل الاستخدام. لن تُرسل النتيجة تلقائيًا إلى محادثة المحاكاة.</p>
           {j.answer.length <= 6000 && <button className="sim-chip" onClick={()=>useText(j.answer!)}>نقل إلى مسودة السؤال</button>}
