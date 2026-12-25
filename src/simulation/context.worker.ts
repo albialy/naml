@@ -73,7 +73,7 @@ self.onmessage=async ({data})=>{
     if(new Set(files.map(f=>f.name)).size!==files.length) throw Error("اختر ملفات بأسماء مختلفة.")
     const target:Piece[]=[]
     for(const f of files){
-      if(!/\.(txt|md|csv|json|py|ts|tsx|js|jsx|log|xml|html|sql|css|yaml|yml)$/i.test(f.name))
+      if(!/\.(txt|md|mdx|rst|tex|csv|tsv|jsonl|ndjson|geojson|json|py|ts|tsx|js|jsx|log|xml|html|sql|css|scss|yaml|yml|ini|toml|r|c|cpp|h|hpp|cs|java|go|rust|rs|sh|rb|php|vue|svelte|kt|swift|dart|mjs|cjs|srt|vtt|bib|ris|htm|svg|ipynb|graphql|lua|pl|scala|matlab|m|jl|ps1)$/i.test(f.name))
         throw Error("صيغة غير مدعومة في البحث المحلي. اختر ملفات نصية أو أكواد.")
       const text=new TextDecoder("utf-8",{fatal:true}).decode(await f.arrayBuffer())
       if(text.includes("\0") || !text.trim()) throw Error("ملف فارغ أو غير نصي: "+f.name)

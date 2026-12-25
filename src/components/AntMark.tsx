@@ -1,25 +1,7 @@
-export function AntMark({ className = "w-10 h-10" }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 64 64"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="3"
-      strokeLinecap="round"
-      className={className}
-      aria-hidden="true"
-    >
-      <ellipse
-        cx="32"
-        cy="42"
-        rx="10"
-        ry="15"
-        transform="rotate(28 32 42)"
-        fill="currentColor"
-      />
-      <ellipse cx="32" cy="25" rx="7" ry="8" fill="currentColor" />
-      <circle cx="36" cy="12" r="6" />
-      <path d="m32 7-4-5m12 5 5-4M24 29l-12-4-7 6m19 6-14 5-3 9m18-7-8 10v6m23-32 12 1 7-6M42 36l11 8 6-1M40 46l7 10-2 5" />
-    </svg>
-  );
+export function AntMark({className="w-10 h-10"}:{className?:string}) {
+  return <svg className={className} viewBox="0 0 66 42" aria-hidden="true" fill="none"
+    stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+    <ellipse cx="12" cy="21" rx="8" ry="6"/>
+    <path d="M10 15 4 5m13 11L24 5M20 21h10l13-11h10l10 11-10 11H43L30 21m-6-1-3-8-7-7m15 14 1-7 6-6M23 22l-2 9-6 6m14-14 2 8 5 6"/>
+  </svg>
 }

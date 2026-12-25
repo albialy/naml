@@ -1,6 +1,7 @@
 import { conversationPage } from "../../api/conversations";
 import { PageSkeleton } from "../ui/PageSkeleton";
 import { AntMark } from "../AntMark";
+import { Appearance } from "../Appearance";
 import { useState } from "react";
 import {
   Outlet,
@@ -12,7 +13,7 @@ import {
 } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Plus,
+  Plus, History, PanelRight,
   MessageSquare,
   FolderOpen,
   Settings,
@@ -49,30 +50,36 @@ export function AppLayout() {
     { to: "/settings", label: "الإعدادات", icon: Settings },
   ];
   return (
-    <div dir="rtl" className="min-h-screen p-2 md:p-5 font-sans">
-      <div className="lg:hidden flex justify-between items-center px-3 py-2">
-        <Link to="/" className="text-xl font-bold flex items-center gap-2">
-          <AntMark className="w-7 h-7" /> نمل
-        </Link>
-        <Button
-          aria-label={open ? "إغلاق القائمة" : "فتح القائمة"}
-          aria-expanded={open}
-          variant="ghost"
-          onClick={() => setOpen(!open)}
-        >
-          {open ? <X size={20} /> : <Menu size={20} />}
-        </Button>
-      </div>
+    <div dir="rtl" className="naml-shell min-h-screen font-sans" onKeyDown={e=>{if(e.key==="Escape")setOpen(false)}}>
+      <header className="naml-top">
+        <div className="flex items-center gap-3">
+          <button type="button" className="soft-icon lg:hidden" aria-label={open?"إغلاق القائمة":"فتح القائمة"} aria-expanded={open} onClick={()=>setOpen(!open)}>
+            {open?<X size={20}/>:<Menu size={20}/>}
+          </button>
+          <Link to="/" className="naml-brand" onClick={()=>setOpen(false)}><AntMark className="w-12 h-9"/>نمل</Link>
+        </div>
+        <div className="flex gap-3">
+          <Link className="soft-icon" to="/history" title="المحادثات الأخيرة" aria-label="المحادثات الأخيرة" onClick={()=>setOpen(false)}><History size={20}/></Link>
+          <Appearance/>
+        </div>
+      </header>
+      <nav aria-label="التنقل السريع" className="naml-rail hidden lg:flex">
+        <button type="button" className="soft-icon" aria-expanded={open} title="القائمة" aria-label="القائمة" onClick={()=>setOpen(!open)}><PanelRight size={20}/></button>
+        {nav.map(({to,label,icon:Icon})=>
+          <NavLink key={to} to={to} end={to==="/"} title={label} aria-label={label} className="soft-icon"><Icon size={21}/></NavLink>)}
+        {user?.role==="super_admin" && <Link className="soft-icon" to="/admin" aria-label="إدارة النظام" title="إدارة النظام"><Shield size={20}/></Link>}
+      </nav>
       {open && (
         <button
           aria-label="إغلاق القائمة"
           onClick={() => setOpen(false)}
-          className="fixed inset-0 bg-slate-900/20 z-30 lg:hidden"
+          className="fixed inset-0 bg-slate-900/20 z-30"
         />
       )}
       <aside
-        className={`glass rounded-[28px] w-64 flex flex-col overflow-y-auto fixed top-16 bottom-3 right-3 lg:top-5 lg:right-5 lg:bottom-5 z-40 p-5 ${open ? "flex" : "hidden lg:flex"}`}
+        className={`glass naml-menu rounded-[28px] w-64 flex flex-col overflow-y-auto fixed top-16 bottom-3 right-3 lg:top-4 lg:right-4 lg:bottom-5 z-40 p-5 ${open ? "flex" : "hidden"}`}
       >
+        <button className="soft-icon self-end" aria-label="طي القائمة" onClick={()=>setOpen(false)}><X size={17}/></button>
         <Link
           to="/"
           onClick={() => setOpen(false)}
@@ -90,7 +97,7 @@ export function AppLayout() {
             setOpen(false);
             navigate("/");
           }}
-          className="flex items-center justify-center gap-2 bg-sky-200/70 hover:bg-sky-200 rounded-2xl p-3 font-bold mb-5"
+          className="naml-new flex items-center justify-center gap-2 bg-sky-200/70 hover:bg-sky-200 rounded-2xl p-3 font-bold mb-5"
         >
           <Plus size={19} />
           محادثة جديدة
@@ -161,8 +168,8 @@ export function AppLayout() {
           </Button>
         </div>
       </aside>
-      <main className="lg:mr-[280px] min-w-0">
-        <div className="glass rounded-[28px] min-h-[calc(100vh-40px)] p-5 md:p-8 xl:p-10">
+      <main className="naml-main min-w-0">
+        <div className="naml-content">
           <Outlet />
         </div>
       </main>

@@ -1,3 +1,4 @@
+import {Duration} from "./Duration"
 import { useState } from "react"
 import Markdown from "react-markdown"
 import remarkGfm from "remark-gfm"
@@ -19,6 +20,7 @@ export function Capacity({question, excerpts}:{question:string;excerpts:string[]
   const [values,setValues]=useState<Values>(initial.values)
   const [error,setError]=useState("")
   const [out,setOut]=useState<ReturnType<typeof solve>|null>(null)
+  const [example,setExample]=useState(false)
   const [editing,setEditing]=useState(true)
   function check(){
     try {setOut(solve(values));setError("");setEditing(false)}
@@ -26,11 +28,22 @@ export function Capacity({question, excerpts}:{question:string;excerpts:string[]
   }
   return <section dir="rtl" className="nm-card">
     <div className="nm-top"><strong>حساب الطاقة الإنتاجية</strong><span>حساب محلي</span></div>
-    {editing && <><p>راجع القيم المقترحة قبل الحساب. أدخل صفرًا لأي خسارة غير موجودة.</p>
-    <div className="nm-grid">{fields.map(k=><label key={k}>{titles[k]}
+    {editing && <>{!example && <><p>راجع القيم المقترحة قبل الحساب. أدخل صفرًا لأي خسارة غير موجودة.</p>
+    <button type="button" className="sim-chip" onClick={()=>{
+      if(Object.values(values).some(Boolean) && !window.confirm("استبدال قيم الحاسبة بمثال التعبئة؟"))return
+      setExample(true)
+      setValues({stations:"15",cycle:"3",shift:"435",rest:"0",affected:"2",down:"120",waste:"0",target:"2200"})
+      setError("")
+    }}>تجربة مثال التعبئة</button></>}
+    <details open={!example}>
+    <summary>{example?"مثال التعبئة · تعديل بيانات المثال":"بيانات المحطات"}</summary>
+    <div className="nm-grid">{fields.filter(k=>k!=="down").map(k=><label key={k}>{titles[k]}
       <input dir="ltr" inputMode="decimal" aria-label={titles[k]} maxLength={10} value={values[k]}
        onChange={e=>{setValues({...values,[k]:e.target.value});setOut(null);setError("")}}/>
       <small>{values[k]===initial.values[k]?initial.origins[k]:"تعديل يدوي"}</small></label>)}</div>
+    </details>
+    <Duration values={values} change={down=>{setValues({...values,down});setError("");setOut(null)}}/>
+    {!example && <small>{values.down===initial.values.down?initial.origins.down:"تعديل يدوي"}</small>}
     <p>لكل عامل محطة مستقلة تعمل بالتوازي. العطل يقع أثناء العمل الفعلي ويخص المحطات المحددة فقط. المحطات الإضافية تعمل الوردية كاملة بعد الاستراحة.</p>
     {error && <p className="nm-error" role="alert">{error}</p>}
     <button type="button" className="nm-primary" onClick={check}>اعتماد القيم وحساب الحد الأدنى</button></>}

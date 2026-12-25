@@ -1,4 +1,4 @@
-import {VerificationLog} from "../components/VerificationLog"
+
 import { Capacity, RichText } from "./Output"
 import { relevant } from "./capacity"
 import { useEffect, useRef, useState } from "react"
@@ -49,14 +49,24 @@ async function disk(key:string, files?:File[] | null):Promise<File[]> {
     }
   })
 }
-export function ContextPanel({projectId,useText}:{projectId:string|null;useText:(s:string)=>void}){
+type LocalProps = {
+  projectId:string|null
+  useText:(s:string)=>void
+  batch:File[]
+  q:string
+  leave:()=>void
+  searchId:number
+  ready:(v:boolean)=>void
+  working:(v:boolean)=>void
+}
+export function ContextPanel({projectId,useText,batch,q,leave,searchId,ready,working}:LocalProps){
   const uid=useAuthStore(s=>s.user?.id)
   const key=JSON.stringify([uid,projectId])
   const params={project_id:projectId}
   const worker=useRef<Worker|null>(null)
   const [files,setFiles]=useState<File[]>([])
   const [count,setCount]=useState(0)
-  const [q,setQ]=useState("")
+
   const [hits,setHits]=useState<Hit[]|null>(null)
   const [ids,setIds]=useState<number[]>([])
   const [services,setServices]=useState<string[]>([])
@@ -64,7 +74,18 @@ export function ContextPanel({projectId,useText}:{projectId:string|null;useText:
   const [notice,setNotice]=useState("")
   const [result,setResult]=useState<Result|null>(null)
   const [saved,setSaved]=useState(false)
-  const [opened,setOpened]=useState(false)
+  const lastSearch=useRef(searchId)
+  useEffect(()=>{if(count)reset()},[q])
+  useEffect(()=>{ready(count>0);working(!!busy)},[count,busy,ready,working])
+  useEffect(()=>()=>{working(false);ready(false)},[working,ready])
+  useEffect(()=>{
+    if(lastSearch.current===searchId)return
+    lastSearch.current=searchId
+    if(!count||busy||!q.trim()||q.length>600||!worker.current)return
+    reset()
+    setBusy("جارٍ البحث…")
+    worker.current.postMessage({query:q})
+  },[searchId,q,count,busy])
   const selected=(hits||[]).filter((_,i)=>ids.includes(i))
   const draft=[q,...selected.map((h,i)=>"["+(i+1)+"] "+h.name+" · "+h.line+"–"+h.end+"\n"+h.body)].join("\n\n")
   function reset(){setHits(null);setIds([]);setResult(null);setNotice("")}
@@ -86,22 +107,24 @@ export function ContextPanel({projectId,useText}:{projectId:string|null;useText:
     }catch{setBusy("");setNotice("تعذر بدء البحث على الجهاز.")}
   }
   useEffect(()=>{
-    if(!opened||!uid)return
+    if(!uid)return
     let alive=true
     apiClient.get(base,{params}).then(r=>{if(alive && Array.isArray(r.data.services))setServices(r.data.services)}).catch(()=>{})
     setBusy("جارٍ استعادة الملفات…")
-    disk(key).then(list=>{
+    if(batch.length) load(batch)
+    else disk(key).then(list=>{
       if(!alive)return
-      if(list.length){setSaved(true);load(list)}else setBusy("")
+      if(list.length){setSaved(true);load(list)}else {setBusy("");setNotice("لا توجد ملفات محفوظة. استخدم إرفاق ملفات.")}
     }).catch(()=>{if(alive){setBusy("");setNotice("تعذر فتح التخزين المحلي. يمكنك البحث مؤقتًا.")}})
     return ()=>{alive=false;worker.current?.terminate();worker.current=null}
-  },[opened,key,uid])
+  },[batch,key,uid])
   async function persist(remove=false){
+    if(!remove && batch.length && !window.confirm("حفظ هذه المجموعة بدل أي ملفات محفوظة للمشروع على هذا الجهاز؟"))return
     setBusy("جارٍ تحديث التخزين…")
     try{
       if(!remove||saved)await disk(key,remove?null:files)
       setSaved(!remove)
-      if(remove){worker.current?.terminate();worker.current=null;setFiles([]);setCount(0);reset();setQ("")}
+      if(remove){worker.current?.terminate();worker.current=null;setFiles([]);setCount(0);reset();leave()}
       else setNotice("تم الحفظ على هذا الجهاز.")
     }catch{setNotice("تعذر تحديث التخزين المحلي.")}
     finally{setBusy("")}
@@ -129,18 +152,15 @@ export function ContextPanel({projectId,useText}:{projectId:string|null;useText:
     finally{setBusy("")}
   }
   if(!uid)return null
-  return <details className="sim-panel min-w-0" dir="rtl" onToggle={e=>{if(e.currentTarget.open)setOpened(true)}}>
-    <summary className="cursor-pointer font-bold">البحث في ملفات المشروع · محلي</summary>
+  return <section className="naml-local min-w-0" dir="rtl">
+    {q.length>600 && <p role="alert">اختصر السؤال إلى ٦٠٠ حرف.</p>}
     <fieldset disabled={!!busy} className="min-w-0 space-y-3 mt-3">
       <p className="sim-note">ابحث في النصوص والأكواد على جهازك دون إرسال محتوى الملفات. اختر حتى ٤٠ ملفًا بترميز UTF-8 بإجمالي ٣٢ ميبيبايت.</p>
-      {!files.length && <input type="file" multiple className="max-w-full" aria-label="ملفات البحث المحلي" onChange={e=>{load(Array.from(e.target.files||[]));e.target.value=""}}/>}
       {count>0 && <>
-        <p className="break-words">{files.map(f=>f.name).join("، ")} · {count} مقطع</p>
+        <div className="sim-actions">{files.map(f=><bdi key={f.name} className="naml-file">{f.name}</bdi>)} <span>{count} مقطع</span></div>
         {!saved && <button type="button" className="sim-chip" onClick={()=>persist()}>حفظ الملفات على الجهاز</button>}
         <button type="button" className="sim-link" onClick={()=>{if(!saved||window.confirm("حذف النسخة المحفوظة من هذا المتصفح؟"))void persist(true)}}>مسح الملفات</button>
         <p className="sim-note">الحفظ اختياري ويُبقي نسخة في المتصفح بعد تسجيل الخروج. تجنّبه على الأجهزة المشتركة.</p>
-        <input aria-label="سؤال البحث المحلي" className="glass-input w-full" placeholder="مثال: زمن التعبئة وعدد العمال" value={q} maxLength={600} onChange={e=>{reset();setQ(e.target.value)}}/>
-        <button type="button" className="sim-chip" disabled={!q.trim()} onClick={()=>{reset();setBusy("جارٍ البحث…");worker.current?.postMessage({query:q})}}>بحث محلي</button>
       </>}
       {hits?.length===0 && <p>لم أجد تطابقًا. جرّب كلمات من المستند.</p>}
       {hits?.map((h,i)=><label key={i} className="block border rounded-xl p-3">
@@ -149,10 +169,10 @@ export function ContextPanel({projectId,useText}:{projectId:string|null;useText:
         <span className="block whitespace-pre-wrap max-h-40 overflow-auto break-words" dir="auto">{h.body}</span>
       </label>)}
       {!!selected.length && <>
-        <p>حددت {selected.length} مقطعًا. نقلها للمسودة لا يرسلها حتى تضغط إرسال في محادثة المحاكاة.</p>
+        <p>حددت {selected.length} مقطعًا. نقلها للمسودة لا يرسلها حتى تضغط إعداد التجربة.</p>
         <button className="sim-chip" type="button" disabled={draft.length>6000} onClick={()=>useText(draft)}>نقل المقاطع إلى مسودة السؤال</button>
         {draft.length>6000 && <p>قلّل المقاطع لتناسب حد ٦٠٠٠ حرف.</p>}
-        {relevant(q) && <Capacity key={JSON.stringify([q,ids])} question={q} excerpts={selected.map(h=>h.body)} />}
+        {relevant(q) && <details><summary>حاسبة المحطات المتوازية</summary><Capacity key={JSON.stringify([q,ids])} question={q} excerpts={selected.map(h=>h.body)} /></details>}
         {!!services.length && <section className="nm-card">
           <div className="nm-top"><strong>استخدام المقاطع المحددة</strong><span>خدمة خارجية</span></div>
           <p>للحساب اطلب نتيجة واحدة بأرقام صريحة ووحدات متسقة. يقترح النموذج العمليات وينفّذها خادم نمل.</p>
@@ -185,6 +205,5 @@ export function ContextPanel({projectId,useText}:{projectId:string|null;useText:
       </article>}
     </fieldset>
     <p role="status">{busy||notice}</p>
-    <VerificationLog/>
-  </details>
+  </section>
 }

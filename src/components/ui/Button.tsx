@@ -32,6 +32,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     return (
       <button
         ref={ref}
+        data-tone={variant}
         {...props}
         disabled={disabled || isLoading}
         className={cn(
