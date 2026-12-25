@@ -32,6 +32,7 @@ Return only JSON {"answer":"... [1]", "quotes":[{"id":1,"text":"exact verbatim e
 
 class Ask(Strict):
     arithmetic: bool = False
+    repair: bool = Field(default=False, strict=True)
     question: str = Field(min_length=1, max_length=600)
     excerpts: list[str] = Field(min_length=1, max_length=6)
     confirmed: bool
@@ -144,6 +145,46 @@ def verification_log(owner: str | None = None, user=Depends(get_current_user)):
     } for r in rows]
 
 
+FAILURES = {
+    "provider_auth": "رفضت خدمة الحساب صلاحية الوصول. راجع إعدادات الاتصال.",
+    "provider_limit": "بلغت الخدمة الخارجية حد الطلبات. انتظر قبل المحاولة مجددًا.",
+    "provider_error": "تعذّر الحصول على رد ناجح من الخدمة الخارجية.",
+    "reply_cut": "انقطع الرد عند حد التوليد قبل اكتمال البرنامج.",
+    "reply_empty": "لم تُرجع الخدمة برنامجًا.",
+    "json_error": "تعذّر قراءة صيغة البرنامج المرسل.",
+    "no_plan": "لم يقترح النموذج خطة حسابية للمعطيات.",
+    "schema_error": "بنية المدخلات أو خطوات البرنامج غير صالحة.",
+    "source_error": "تعذّرت مطابقة رقم مع مصدره المحدد.",
+    "unit_error": "صيغة الوحدات غير صالحة أو الوحدات غير متوافقة.",
+    "percent_error": "استُخدمت نسبة مئوية بطريقة غير صالحة.",
+    "step_error": "عملية غير مدعومة أو إشارة إلى خطوة غير موجودة.",
+    "zero_division": "حاول البرنامج القسمة على صفر.",
+    "unused_steps": "توجد مدخلات أو خطوات لا تؤثر في النتيجة.",
+    "program_size": "تجاوز البرنامج حد الحجم المسموح.",
+    "number_limit": "تجاوزت العملية حدود الحساب الآمن.",
+    "internal_error": "حدث خطأ داخلي أثناء فحص البرنامج."
+}
+
+
+def checked_program(answer, meta, body):
+    status = meta.get("status_code")
+    if status != 200:
+        code = {401: "provider_auth", 403: "provider_auth", 429: "provider_limit"}
+        raise math_program.ProgramError(code.get(status, "provider_error"))
+    if meta.get("finish_reason") == "length":
+        raise math_program.ProgramError("reply_cut")
+    if not isinstance(answer, str) or not answer.strip() or answer.startswith("Error:"):
+        raise math_program.ProgramError("reply_empty")
+    result = math_program.execute(answer, body.question, body.excerpts)
+    if result["verification"]["unmatched"]:
+        raise ScopeError("توجد أرقام لم يستخدمها البرنامج. اختصر المقاطع إلى المعطيات المطلوبة أو وضّح القيود ثم أعد المحاولة.")
+    return result
+
+
+REPAIRABLE = {"json_error", "schema_error", "source_error", "step_error",
+              "unused_steps", "unit_error", "percent_error", "reply_cut"}
+
+
 @router.post("/ask")
 def ask(body: Ask, identity=Depends(scope), user=Depends(get_current_user)):
     routes=options(identity[0])
@@ -163,31 +204,54 @@ def ask(body: Ask, identity=Depends(scope), user=Depends(get_current_user)):
         raise HTTPException(429,"المسارات متوقفة مؤقتًا. يمكنك متابعة البحث المحلي.")
     spend(identity[0],"context",10)
     start=time.monotonic()
-    wait=30
-    try:
-        client=connector(route)
-        client.request_timeout=40
-        answer=client.complete(math_program.PROMPT if body.arithmetic else PROMPT,payload,0,1024)
-        meta=client.last_result
-        wait=max(wait,meta.get("retry_after") or 0)
-        if meta.get("status_code")!=200 or meta.get("finish_reason")=="length":
-            raise ValueError
-        result=(math_program.execute(answer,body.question,body.excerpts) if body.arithmetic
-                else verify(answer,body.excerpts))
-        if body.arithmetic and result["verification"]["unmatched"]:
-            raise ScopeError("توجد أرقام لم يستخدمها البرنامج. اختصر المقاطع إلى المعطيات المطلوبة أو وضّح القيود ثم أعد المحاولة.")
-    except ScopeError as problem:
-        verification.record(identity[0],"strict","scope_blocked")
-        raise HTTPException(422,str(problem)) from None
-    except Exception:
-        if body.arithmetic:
-            verification.record(identity[0],"strict","execution_failed")
-        record(identity,cat,route,0,time.monotonic()-start,0,wait)
-        if body.arithmetic:
-            raise HTTPException(502,"تعذر تنفيذ برنامج حسابي صالح. راجع الأرقام والوحدات أو اطلب نتيجة واحدة. لم تُعتمد أي نتيجة.") from None
-        raise HTTPException(502,"تعذر الحصول على إجابة موثقة. لم نرسل طلبًا بديلًا.") from None
+    repair_allowed = body.arithmetic and body.repair
+    prompt = math_program.PROMPT if body.arithmetic else PROMPT
+    tokens = None
+    for attempt in range(2 if repair_allowed else 1):
+        if attempt:
+            spend(identity[0], "context", 10)
+        meta = {}
+        stage = "provider_error"
+        try:
+            client = connector(route)
+            client.request_timeout = 40
+            budget = 1792 if body.arithmetic else 1024
+            answer = client.complete(prompt, payload, 0, budget)
+            meta = client.last_result or {}
+            count = (meta.get("usage") or {}).get("total_tokens")
+            if isinstance(count, int):
+                tokens = (tokens or 0) + count
+            if body.arithmetic:
+                stage = "internal_error"
+                result = checked_program(answer, meta, body)
+                result["attempts"] = attempt + 1
+            else:
+                if meta.get("status_code") != 200 or meta.get("finish_reason") == "length":
+                    raise ValueError
+                result = verify(answer, body.excerpts)
+            break
+        except ScopeError as problem:
+            verification.record(identity[0], "strict", "scope_blocked")
+            record(identity, cat, route, 0, time.monotonic()-start, tokens or 0, issue="scope")
+            raise HTTPException(422, str(problem)) from None
+        except math_program.ProgramError as error:
+            code = error.code
+        except Exception:
+            code = stage
+        if not body.arithmetic:
+            record(identity, cat, route, 0, time.monotonic()-start, 0, max(30,meta.get("retry_after") or 0))
+            raise HTTPException(502, "تعذر الحصول على إجابة موثقة. لم نرسل طلبًا بديلًا.")
+        verification.record(identity[0], "strict", code)
+        if repair_allowed and not attempt and code in REPAIRABLE:
+            # Regenerate from original inputs. Never embed untrusted generated text in system instructions.
+            prompt = math_program.PROMPT + "\nRebuild once from the original data. Previous rejection: " + FAILURES[code]
+            continue
+        wait = max(30, meta.get("retry_after") or 0) if code.startswith("provider_") else 0
+        issue = "sources" if code=="source_error" else "format" if code in {"json_error","schema_error","reply_cut"} else "other"
+        record(identity, cat, route, 0, time.monotonic()-start, tokens or 0, wait, issue)
+        note = "بعد محاولة التصحيح، " if attempt else ""
+        raise HTTPException(502, note + FAILURES[code] + " لم تُعتمد أي نتيجة.")
     elapsed=time.monotonic()-start
-    tokens=(meta.get("usage") or {}).get("total_tokens")
     if body.arithmetic:
         trace=result["calculation"]
         shape="|".join(r["formula"] for r in trace if r["source"] is None)
