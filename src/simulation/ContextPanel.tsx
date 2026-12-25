@@ -1,3 +1,4 @@
+import {VerificationLog} from "../components/VerificationLog"
 import { Capacity, RichText } from "./Output"
 import { relevant } from "./capacity"
 import { useEffect, useRef, useState } from "react"
@@ -10,12 +11,15 @@ type Scores = Record<string,number>
 type Audit = {route:string;model:string;seconds:number;tokens:number|null;before:Scores;after:Scores;rating?:Scores;issues:Scores}
 const reasons = {scope:"نطاق القيد", math:"الحساب", sources:"المصادر", format:"التنسيق", other:"أخرى"}
 type Step = {source:number|null;formula:string;value:string;unit:string}
-function ArithmeticReport({rows,hits}:{rows:Step[];hits:Hit[]}){
+type Verification={state:string;stations?:number;affected?:number;net?:string;down?:string;cycle?:string}
+function ArithmeticReport({rows,hits,check}:{rows:Step[];hits:Hit[];check?:Verification}){
   const last=rows[rows.length-1]
   return <>
     <div className="nm-top"><strong>نتيجة الحساب</strong><span>تنفيذ برمجي</span></div>
     <div className="nm-verdict" role="status"><bdi dir="ltr">{last.value}</bdi> <bdi>{last.unit}</bdi></div>
-    <p>طابق نمل الأرقام مع النص ونفّذ العمليات. راجع اختيار القيم والوحدات ومدى ملاءمة الخطوات لسؤالك.</p>
+    {check?.state==="scope_checked"?<div className="nm-pass">
+      طابقت النتيجة حسابًا مستقلًا لنطاق العطل. توقفت {check.affected} من {check.stations} محطة لمدة {check.down} دقيقة ضمن {check.net} دقيقة عمل. زمن الوحدة {check.cycle} دقيقة.
+    </div>:<p>تم التحقق من الأرقام والعمليات فقط. راجع الوحدات وعلاقات القيود قبل اعتماد النتيجة.</p>}
     <details open><summary>كيف تم الوصول إلى النتيجة؟</summary>
       <div className="nm-scroll"><table><thead><tr><th>المرجع</th><th>المدخل أو العملية</th><th>القيمة</th><th>الوحدة</th></tr></thead>
         <tbody>{rows.map((r,i)=><tr key={i}>
@@ -28,7 +32,7 @@ function ArithmeticReport({rows,hits}:{rows:Step[];hits:Hit[]}){
     <details><summary>المقاطع المرسلة</summary>{hits.map((h,i)=><blockquote key={i}>{i+1} · <bdi>{h.name}</bdi> · السطور {h.line}–{h.end}<br/>{h.body}</blockquote>)}</details>
   </>
 }
-type Result = {calculation?:Step[];audit?:Audit; answer:string; quotes:{id:number; text:string}[]; receipt:string}
+type Result = {verification?:Verification;calculation?:Step[];audit?:Audit; answer:string; quotes:{id:number; text:string}[]; receipt:string}
 const base="/simulation/context"
 async function disk(key:string, files?:File[] | null):Promise<File[]> {
   return new Promise((resolve,reject)=>{
@@ -154,11 +158,11 @@ export function ContextPanel({projectId,useText}:{projectId:string|null;useText:
           <p>للحساب اطلب نتيجة واحدة بأرقام صريحة ووحدات متسقة. يقترح النموذج العمليات وينفّذها خادم نمل.</p>
           <div className="nm-actions"><button className="nm-primary" type="button" onClick={()=>ask(true)}>حساب صارم</button>
           <button className="sim-chip" type="button" onClick={()=>ask()}>تحليل خارجي للمقاطع المحددة</button></div>
-          <small>التحليل النصي لا يتحقق من الأرقام. يتطلب كل خيار موافقتك قبل الإرسال.</small>
+          <small>قد يتوقف الحساب الصارم إذا احتوت المقاطع على أرقام زائدة. التحليل النصي لا يتحقق من الأرقام. يتطلب كل خيار موافقتك قبل الإرسال.</small>
         </section>}
       </>}
       {result && <article className="nm-card">
-        {result.calculation?<ArithmeticReport rows={result.calculation} hits={selected}/>:<>
+        {result.calculation?<ArithmeticReport rows={result.calculation} hits={selected} check={result.verification}/>:<>
         <div className="nm-top"><strong>تحليل المقاطع</strong><span>تمت مطابقة الاقتباسات</span></div>
         <small>راجع الاستنتاجات والأرقام. التحقق هنا يخص نصوص الاقتباسات فقط.</small>
         <RichText text={result.answer}/>
@@ -181,5 +185,6 @@ export function ContextPanel({projectId,useText}:{projectId:string|null;useText:
       </article>}
     </fieldset>
     <p role="status">{busy||notice}</p>
+    <VerificationLog/>
   </details>
 }

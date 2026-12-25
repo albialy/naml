@@ -125,6 +125,7 @@ export function LoginPage() {
                   <Input type="password" autoComplete="new-password" minLength={12} maxLength={128} required placeholder="كلمة المرور الجديدة" value={replacement} onChange={e=>setReplacement(e.target.value)}/>
                   <Input type="password" autoComplete="new-password" required placeholder="تأكيد كلمة المرور" value={confirm} onChange={e=>setConfirm(e.target.value)}/>
                 </div>}
+                <p className="text-sm leading-6 text-slate-600">نمل في مرحلة التجربة. يستطيع المدير الأعلى مراجعة المحادثات والجلسات ونتائجها وسجل التحقق. تجنّب مشاركة بيانات المرضى أو الأسرار.</p>
                 {error && (
                   <div className="text-red-500 text-sm text-center bg-red-500/10 p-2 rounded">
                     {error}

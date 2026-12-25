@@ -15,6 +15,8 @@ from agent_system.core.auth.models import UserRole
 from agent_system.core.database import get_database
 from agent_system.simulation.models import Strict
 from agent_system.simulation import math_program
+from agent_system.simulation.scope_check import ScopeError
+from agent_system.core import verification
 from .reading import scope
 from .simulation_intake import spend
 
@@ -130,6 +132,18 @@ def verify(answer, parts):
     return {"answer":body,"quotes":[{"id":i,"text":quotes[i]} for i in sorted(ids)]}
 
 
+@router.get("/verification")
+def verification_log(owner: str | None = None, user=Depends(get_current_user)):
+    if owner is not None and owner != user.id and user.role != UserRole.SUPER_ADMIN:
+        raise HTTPException(403, "السجل غير متاح")
+    rows = verification.history(owner or user.id)
+    if user.role == UserRole.SUPER_ADMIN:
+        return rows
+    return [{k:r[k] for k in ("version","state","at","severity")} | {
+        "critic":"none","method":r["method"] if r["method"] in ("strict","excerpts") else "other"
+    } for r in rows]
+
+
 @router.post("/ask")
 def ask(body: Ask, identity=Depends(scope), user=Depends(get_current_user)):
     routes=options(identity[0])
@@ -160,13 +174,27 @@ def ask(body: Ask, identity=Depends(scope), user=Depends(get_current_user)):
             raise ValueError
         result=(math_program.execute(answer,body.question,body.excerpts) if body.arithmetic
                 else verify(answer,body.excerpts))
+        if body.arithmetic and result["verification"]["unmatched"]:
+            raise ScopeError("توجد أرقام لم يستخدمها البرنامج. اختصر المقاطع إلى المعطيات المطلوبة أو وضّح القيود ثم أعد المحاولة.")
+    except ScopeError as problem:
+        verification.record(identity[0],"strict","scope_blocked")
+        raise HTTPException(422,str(problem)) from None
     except Exception:
+        if body.arithmetic:
+            verification.record(identity[0],"strict","execution_failed")
         record(identity,cat,route,0,time.monotonic()-start,0,wait)
         if body.arithmetic:
             raise HTTPException(502,"تعذر تنفيذ برنامج حسابي صالح. راجع الأرقام والوحدات أو اطلب نتيجة واحدة. لم تُعتمد أي نتيجة.") from None
         raise HTTPException(502,"تعذر الحصول على إجابة موثقة. لم نرسل طلبًا بديلًا.") from None
     elapsed=time.monotonic()-start
     tokens=(meta.get("usage") or {}).get("total_tokens")
+    if body.arithmetic:
+        trace=result["calculation"]
+        shape="|".join(r["formula"] for r in trace if r["source"] is None)
+        verification.record(identity[0],"strict",result["verification"]["state"],shape=shape)
+    else:
+        verification.record(identity[0],"excerpts","citations_only")
+    # This weight only selects the delivery route. It is not a correctness score.
     updated=record(identity,cat,route,.78,elapsed,tokens or 0)
     if getattr(user,"role",None)==UserRole.SUPER_ADMIN:
         from agent_system.core.connectors.nvidia_connector import ULTRA
