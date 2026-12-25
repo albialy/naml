@@ -1,9 +1,10 @@
 import { RichText, Capacity } from "./Output"
+import { VerificationLog } from "../components/VerificationLog"
 import { ContextPanel } from "./ContextPanel"
 import { Reading } from "./Reading"
 import { useEffect, useRef, useState } from "react"
 import { useMutation } from "@tanstack/react-query"
-import { FileSpreadsheet, Paperclip } from "lucide-react"
+import { FileSpreadsheet, Paperclip, Play, Search } from "lucide-react"
 import { apiClient } from "../api/client"
 import { Button } from "../components/ui/Button"
 import { ImportPreview } from "./ImportPreview"
@@ -51,6 +52,7 @@ export function Workbench({
     [turns, setTurns] = useState<{ q: string; a: string }[]>([])
   const [choices, setChoices] = useState<Kind[]>([]),
     [localError, setLocalError] = useState("")
+  const autoBuilt = useRef(false)
   const file = useRef<HTMLInputElement>(null),
     applied = useRef(false)
   useEffect(() => {
@@ -84,7 +86,8 @@ export function Workbench({
   useEffect(() => {
     if (initialFile && !applied.current) {
       applied.current = true
-      upload.mutate(initialFile)
+      if (window.confirm("رفع "+initialFile.name+" إلى خادم نمل لاستيراده؟")) upload.mutate(initialFile)
+      else autoBuilt.current = true
     }
   }, [initialFile])
   const build = useMutation({
@@ -124,7 +127,6 @@ export function Workbench({
     },
     onSettled: () => onBusy(false),
   })
-  const autoBuilt = useRef(false)
   useEffect(() => {
     if (
       !autoStart ||
@@ -150,24 +152,47 @@ export function Workbench({
     },
   })
   const busy = disabled || upload.isPending || build.isPending
+  const [batch,setBatch] = useState<File[]>([])
+  const [canSearch,setCanSearch] = useState(false)
+  const [searchBusy,setSearchBusy] = useState(false)
+  const [searchId,search] = useState(0)
+  const [local,setLocal] = useState(false)
+  const [revision,refreshPanel] = useState(0)
+  function attach(list:File[]) {
+    if(busy || searchBusy || !list.length)return
+    setLocalError("")
+    if(list.some(f=>/\.(xlsx|pdf)$/i.test(f.name))){
+      if(list.length!==1) return setLocalError("استورد ملف PDF أو XLSX واحدًا في المرة، واختر النصوص في دفعة منفصلة.")
+      if(list[0].size>4*1024**2)return setLocalError("الحد الأقصى للمستند ٤ ميبيبايت.")
+      if(doc)return setLocalError("أزل المستند الحالي قبل استيراد مستند آخر.")
+      if(!window.confirm("رفع "+list[0].name+" إلى خادم نمل لاستيراده؟"))return
+      leaveSearch()
+      upload.mutate(list[0])
+      return
+    }
+    if(local && !window.confirm("استبدال ملفات البحث الحالية؟ لن تحذف النسخة المحفوظة."))return
+    setCanSearch(false)
+    setBatch(list)
+    refreshPanel(v=>v+1)
+    setLocal(true)
+  }
+  function leaveSearch(){
+    setCanSearch(false)
+    setBatch([])
+    setLocal(false)
+  }
   const go = (method?: Kind) => {
-    if (!busy && (q.trim() || doc))
+    if (!busy && !local && (q.trim() || doc))
       build.mutate({ question: q.trim(), ...(method ? { method } : {}) })
+  }
+  const elevate = () => file.current?.closest("form")?.scrollIntoView({block:"start"})
+  const find = () => {
+    if(canSearch && q.trim() && q.length<=600 && !searchBusy && !busy) search(v=>v+1)
   }
   const error = upload.error || build.error || download.error
   return (
     <section className="sim-panel sim-builder">
       <h2>ما الذي تريد اختباره؟</h2>
-      <ContextPanel projectId={projectId} useText={text => {
-        if (!q.trim() || window.confirm("استبدال السؤال المكتوب بالمقاطع؟")) setQ(text)
-      }} />
-      <Reading projectId={projectId} useText={text => {
-        if (!q.trim() || window.confirm("استبدال السؤال المكتوب بنتيجة القراءة؟")) setQ(text)
-      }} />
-      <details className="sim-panel">
-        <summary className="cursor-pointer font-bold">حاسبة المحطات المتوازية</summary>
-        <Capacity key={q} question={q} excerpts={[]}/>
-      </details>
       {turns.length > 0 && (
         <div className="sim-turns" aria-live="polite">
           {turns.map((t, i) => (
@@ -181,9 +206,11 @@ export function Workbench({
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          go()
+          if(local)find(); else go()
         }}
-        className="space-y-3"
+        className="space-y-3 naml-compose"
+        onDragOver={e=>e.preventDefault()}
+        onDrop={e=>{e.preventDefault();attach(Array.from(e.dataTransfer.files))}}
       >
         <label className="sim-field">
           <span className="sr-only">وصف التجربة</span>
@@ -191,8 +218,8 @@ export function Workbench({
             aria-label="وصف التجربة"
             className="glass-input"
             rows={3}
-            disabled={busy}
-            maxLength={6000}
+            disabled={busy||searchBusy}
+            maxLength={local?600:6000}
             value={q}
             placeholder={
               current
@@ -203,39 +230,46 @@ export function Workbench({
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault()
-                if (!e.repeat) go()
+                if (!e.repeat) { if(local) find(); else go() }
               }
             }}
           />
         </label>
         <div className="sim-actions">
-          <Button type="submit" isLoading={build.isPending} disabled={busy || (!q.trim() && !doc)}>
-            إعداد التجربة
+          <Button type="button" variant="secondary" isLoading={upload.isPending}
+            disabled={busy||searchBusy} onClick={() => file.current?.click()}>
+            <Paperclip size={18} /> إرفاق ملفات
           </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            isLoading={upload.isPending}
-            disabled={busy}
-            onClick={() => file.current?.click()}
-          >
-            <Paperclip size={16} />
-            إرفاق Excel أو PDF
-          </Button>
+          {local ? <>
+            <Button type="button" disabled={!q.trim()||q.length>600||busy||!canSearch||searchBusy}
+              onClick={find}>
+              <Search size={17}/> بحث محلي
+            </Button>
+            <button type="button" disabled={searchBusy} className="sim-link" onClick={leaveSearch}>إنهاء البحث</button>
+          </> : <Button type="submit" isLoading={build.isPending} disabled={busy || (!q.trim() && !doc)}>
+            <Play size={16}/> إعداد التجربة
+          </Button>}
           <input
             aria-label="ملف بيانات التجربة"
             ref={file}
             type="file"
-            accept=".xlsx,.pdf"
+            multiple
             hidden
             onChange={(e) => {
-              const f = e.target.files?.[0]
+              const list = Array.from(e.target.files||[])
               e.target.value = ""
-              if (f) upload.mutate(f)
+              attach(list)
             }}
           />
         </div>
+        <small>{local?"السؤال للبحث على جهازك فقط. حد البحث ٦٠٠ حرف.":"اسحب الملفات هنا. النصوص والأكواد تُقرأ محليًا، ورفع PDF أو XLSX يحتاج موافقتك."}</small>
       </form>
+      {local && <ContextPanel key={revision} projectId={projectId} batch={batch} q={q} searchId={searchId} ready={setCanSearch} working={setSearchBusy}
+        leave={leaveSearch} useText={text=>{setQ(text);leaveSearch()}}/>}
+      {!local && <details className="naml-capacity">
+        <summary>حاسبة المحطات المتوازية</summary>
+        <Capacity key={q} question={q} excerpts={[]}/>
+      </details>}
       {doc && (
         <div className="space-y-2">
           <fieldset disabled={busy}>
@@ -262,7 +296,7 @@ export function Workbench({
           </button>
         </div>
       )}
-      {choices.length > 0 && (
+      {!local && choices.length > 0 && (
         <div className="sim-actions">
           {choices.map((k) => (
             <Button
@@ -285,6 +319,13 @@ export function Workbench({
               : problem(error))}
         </p>
       )}
+      <details className="naml-more">
+        <summary>أدوات الملفات والمراجع</summary>
+        {!local && <button className="sim-chip" type="button" disabled={busy}
+          onClick={()=>{setBatch([]);setLocal(true);elevate()}}>استعادة ملفات البحث المحفوظة على الجهاز</button>}
+        <Reading projectId={projectId} files={batch} useText={text => {
+          if (!q.trim() || window.confirm("استبدال السؤال المكتوب بنتيجة القراءة؟")) {setQ(text);leaveSearch()}
+        }} />
       <SourceFinder
         suggestion={
           current?.schema_version === 2 && current.kind === "design" ? current.search_terms : ""
@@ -301,6 +342,8 @@ export function Workbench({
         <FileSpreadsheet size={16} />
         تنزيل ملف تجريبي لمركز خدمة
       </button>
+      </details>
+      <VerificationLog/>
     </section>
   )
 }

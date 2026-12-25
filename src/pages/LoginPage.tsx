@@ -1,3 +1,4 @@
+import { Appearance } from "../components/Appearance"
 import { AntMark } from "../components/AntMark";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -76,9 +77,10 @@ export function LoginPage() {
 
   return (
     <div
-      className="min-h-screen bg-[#eaf4fa] flex items-center justify-center p-4"
+      className="min-h-screen bg-[#eaf4fa] flex items-center justify-center p-4 pt-16"
       dir="rtl"
     >
+      <div className="absolute top-4 left-4"><Appearance /></div>
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}

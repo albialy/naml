@@ -22,12 +22,12 @@ const base = "/simulation/reading"
 const max = 24 * 1024 * 1024
 const running = (j: Job) => j.state === "running" || j.state === "queued"
 
-export function Reading({ projectId, useText }: { projectId: string | null; useText: (s: string) => void }) {
+export function Reading({ projectId, useText, files }: { files: File[]; projectId: string | null; useText: (s: string) => void }) {
   const user = useAuthStore(s => s.user)
   const params = { project_id: projectId }
   const [jobs, setJobs] = useState<Job[]>([])
   const [enabled, setEnabled] = useState<boolean>()
-  const [files, setFiles] = useState<File[]>([])
+
   const [question, setQuestion] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
@@ -68,10 +68,11 @@ export function Reading({ projectId, useText }: { projectId: string | null; useT
           let text: string
           try { text = new TextDecoder("utf-8", {fatal:true}).decode(await file.arrayBuffer()) }
           catch { throw new Error("تعذرت قراءة " + file.name + " بترميز UTF-8.") }
+          if(text.includes("\0")||!text.trim()) throw new Error("ملف فارغ أو غير نصي")
           sources.push({name:file.name, text})
         }
         await apiClient.post(base, {question, files:sources}, {params, timeout:120000})
-        setFiles([])
+
         setQuestion("")
       }
       refresh()
@@ -93,7 +94,7 @@ export function Reading({ projectId, useText }: { projectId: string | null; useT
     <div className="mt-3 space-y-3">
       <p className="sim-note">اختر حتى ٢٤ ملفًا نصيًا بترميز UTF-8 ضمن ٢٤ ميبيبايت للطلب. ملفات PDF وExcel لها مسار الاستيراد المعتاد. يحفظ نمل الطلب لمدة ساعة للمراجعة، وتبقى النتيجة يومًا. تجنّب البيانات الحساسة والمفاتيح السرية.</p>
       {enabled && !jobs.some(j => running(j) || j.state === "ready") && <div className="space-y-2">
-        <input className="max-w-full" type="file" aria-label="اختر الملفات النصية" multiple accept=".txt,.md,.csv,.json,.py,.ts,.tsx,.js,.log,.xml,.html" onChange={e => {setFiles(Array.from(e.target.files || [])); e.target.value=""}}/>
+        {!files.length && <p>استخدم «إرفاق ملفات» أعلى الصفحة لاختيار النصوص.</p>}
         {files.length > 0 && <p className="break-words">{files.map(f => f.name).join("، ")}</p>}
         <textarea className="glass-input w-full" rows={2} maxLength={4000} value={question} aria-label="سؤال القراءة" placeholder="ما القيود والأرقام اللازمة للمحاكاة؟" onChange={e=>setQuestion(e.target.value)}/>
         <button className="sim-chip" disabled={busy || !question.trim() || !files.length} onClick={()=>act()}>{busy ? "جارٍ التجهيز…" : "رفع إلى نمل وتقدير التكلفة"}</button>
