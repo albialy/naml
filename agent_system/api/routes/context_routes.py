@@ -181,7 +181,7 @@ def checked_program(answer, meta, body):
     return result
 
 
-REPAIRABLE = {"json_error", "schema_error", "source_error", "step_error",
+REPAIRABLE = {"no_plan", "json_error", "schema_error", "source_error", "step_error",
               "unused_steps", "unit_error", "percent_error", "reply_cut"}
 
 
@@ -236,6 +236,12 @@ def ask(body: Ask, identity=Depends(scope), user=Depends(get_current_user)):
             raise HTTPException(422, str(problem)) from None
         except math_program.ProgramError as error:
             code = error.code
+            if attempt and code == "schema_error":
+                reason = math_program.refusal_reason(answer)
+                if reason:
+                    verification.record(identity[0], "strict", "no_plan")
+                    record(identity, cat, route, 0, time.monotonic()-start, tokens or 0, issue="other")
+                    raise HTTPException(422, "بعد محاولة التصحيح، " + reason + " لم تُعتمد أي نتيجة.") from None
         except Exception:
             code = stage
         if not body.arithmetic:
@@ -245,6 +251,9 @@ def ask(body: Ask, identity=Depends(scope), user=Depends(get_current_user)):
         if repair_allowed and not attempt and code in REPAIRABLE:
             # Regenerate from original inputs. Never embed untrusted generated text in system instructions.
             prompt = math_program.PROMPT + "\nRebuild once from the original data. Previous rejection: " + FAILURES[code]
+            if code == "no_plan":
+                prompt += math_program.REPLAN
+                payload = math_program.with_number_index(payload)
             continue
         wait = max(30, meta.get("retry_after") or 0) if code.startswith("provider_") else 0
         issue = "sources" if code=="source_error" else "format" if code in {"json_error","schema_error","reply_cut"} else "other"

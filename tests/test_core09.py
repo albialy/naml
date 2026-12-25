@@ -60,6 +60,44 @@ class StrictTests(unittest.TestCase):
         self.make.assert_called_once()
         self.log.assert_called_once_with("tester","strict","json_error")
 
+    def test_empty_plan_repair(self):
+        r = self.ask("{}", GOOD, repair=True)
+        self.assertEqual(r.json()["attempts"], 2)
+        self.assertEqual(r.json()["verification"]["state"], "scope_checked")
+        self.assertEqual(r.json()["calculation"][-1]["value"], "2095")
+        self.assertEqual(self.spend.call_count, 2)
+        args = self.provider.complete.call_args.args
+        self.assertEqual(json.loads(args[1])["number_index"], {"0":["435","2","120"],"1":["15","3"]})
+        self.assertNotIn("2095", args[0] + args[1])
+        self.assertEqual([c.args[2] for c in self.log.call_args_list], ["no_plan", "scope_checked"])
+
+    def test_empty_plan_opt_out(self):
+        self.assertEqual(self.ask("{}", GOOD).status_code, 502)
+        self.make.assert_called_once()
+
+    def test_empty_twice(self):
+        r = self.ask("{}", "{}", GOOD, repair=True)
+        self.assertIn("بعد محاولة التصحيح", r.json()["detail"])
+        self.assertEqual(self.make.call_count, 2)
+        self.assertNotIn("calculation", r.json())
+
+    def test_missing_on_retry(self):
+        r = self.ask("{}", '{"reason":"missing"}', repair=True, question="كم الإنتاج؟")
+        self.assertEqual(r.status_code, 422)
+        self.assertIn("معطيات", r.json()["detail"])
+        self.assertNotIn("calculation", r.json())
+
+    def test_untrusted_reason(self):
+        r = self.ask("{}", '{"reason":"secret-response"}', repair=True)
+        self.assertEqual(r.status_code, 502)
+        self.assertNotIn("secret-response", r.text)
+
+    def test_bad_plan_after_retry(self):
+        r = self.ask("{}", BAD, repair=True)
+        self.assertEqual(r.status_code, 422)
+        self.assertNotIn("calculation", r.json())
+        self.log.assert_called_with("tester","strict","scope_blocked")
+
     def test_repair(self):
         r = self.ask("secret-response",GOOD,repair=True)
         self.assertEqual(r.json()["attempts"],2)
