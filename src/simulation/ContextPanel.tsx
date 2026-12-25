@@ -32,7 +32,7 @@ function ArithmeticReport({rows,hits,check}:{rows:Step[];hits:Hit[];check?:Verif
     <details><summary>المقاطع المرسلة</summary>{hits.map((h,i)=><blockquote key={i}>{i+1} · <bdi>{h.name}</bdi> · السطور {h.line}–{h.end}<br/>{h.body}</blockquote>)}</details>
   </>
 }
-type Result = {verification?:Verification;calculation?:Step[];audit?:Audit; answer:string; quotes:{id:number; text:string}[]; receipt:string}
+type Result = {attempts?:number;verification?:Verification;calculation?:Step[];audit?:Audit; answer:string; quotes:{id:number; text:string}[]; receipt:string}
 const base="/simulation/context"
 async function disk(key:string, files?:File[] | null):Promise<File[]> {
   return new Promise((resolve,reject)=>{
@@ -129,10 +129,13 @@ export function ContextPanel({projectId,useText,batch,q,leave,searchId,ready,wor
     }catch{setNotice("تعذر تحديث التخزين المحلي.")}
     finally{setBusy("")}
   }
+  const [allowRepair,setAllowRepair]=useState(false)
   async function ask(arithmetic=false){
-    if(!window.confirm("سيُرسل السؤال ونص المقاطع المحددة إلى خادم نمل ثم إلى خدمة واحدة من "+services.join(" أو ")+" وقد تُحسب تكلفة. هل توافق؟"))return
-    setNegative(false);setBusy(arithmetic?"جارٍ إعداد برنامج الحساب وتنفيذه…":"جارٍ التحقق من الاقتباسات…");setResult(null);setNotice("")
-    try{const reply=(await apiClient.post(base+"/ask",{arithmetic,question:q,excerpts:selected.map(h=>h.body),confirmed:true,services},{params,timeout:52000})).data
+    const repair=arithmetic && allowRepair
+    const extra=repair?" أوافق أيضًا على إعادة إرسال نفس البيانات مرة واحدة لنفس الخدمة لتصحيح البرنامج عند الحاجة. قد تُحسب تكلفة الطلبين.":""
+    if(!window.confirm("سيُرسل السؤال ونص المقاطع المحددة إلى خادم نمل ثم إلى خدمة واحدة من "+services.join(" أو ")+" وقد تُحسب تكلفة."+extra+" هل توافق؟"))return
+    setAllowRepair(false);setNegative(false);setBusy(arithmetic?"جارٍ إعداد برنامج الحساب وتنفيذه…":"جارٍ التحقق من الاقتباسات…");setResult(null);setNotice("")
+    try{const reply=(await apiClient.post(base+"/ask",{arithmetic,repair,question:q,excerpts:selected.map(h=>h.body),confirmed:true,services},{params,timeout:repair?95000:52000})).data
       if(arithmetic && (!Array.isArray(reply.calculation)||!reply.calculation.length)){
         setNotice("لم يرد سجل تنفيذ. لن تُعرض نتيجة حسابية.")
         return
@@ -176,12 +179,17 @@ export function ContextPanel({projectId,useText,batch,q,leave,searchId,ready,wor
         {!!services.length && <section className="nm-card">
           <div className="nm-top"><strong>استخدام المقاطع المحددة</strong><span>خدمة خارجية</span></div>
           <p>للحساب اطلب نتيجة واحدة بأرقام صريحة ووحدات متسقة. يقترح النموذج العمليات وينفّذها خادم نمل.</p>
+          <label className="flex items-center gap-2 my-3 text-sm">
+            <input type="checkbox" checked={allowRepair} onChange={e=>setAllowRepair(e.target.checked)}/>
+            السماح بمحاولة تصحيح واحدة للحساب الصارم بنفس الخدمة. قد تُحتسب كطلب إضافي.
+          </label>
           <div className="nm-actions"><button className="nm-primary" type="button" onClick={()=>ask(true)}>حساب صارم</button>
           <button className="sim-chip" type="button" onClick={()=>ask()}>تحليل خارجي للمقاطع المحددة</button></div>
           <small>قد يتوقف الحساب الصارم إذا احتوت المقاطع على أرقام زائدة. التحليل النصي لا يتحقق من الأرقام. يتطلب كل خيار موافقتك قبل الإرسال.</small>
         </section>}
       </>}
       {result && <article className="nm-card">
+        {result.attempts===2 && <p>نجح التنفيذ بعد محاولة تصحيح واحدة. راجع سبب رفض المحاولة الأولى في سجل التحقق.</p>}
         {result.calculation?<ArithmeticReport rows={result.calculation} hits={selected} check={result.verification}/>:<>
         <div className="nm-top"><strong>تحليل المقاطع</strong><span>تمت مطابقة الاقتباسات</span></div>
         <small>راجع الاستنتاجات والأرقام. التحقق هنا يخص نصوص الاقتباسات فقط.</small>

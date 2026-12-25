@@ -17,6 +17,10 @@ Binary steps [op,left_ref,right_ref] allow add, sub, mul, div, min, max.
 Unary [op,ref] allow floor, ceil, percent (x/100), keep (1-x/100).
 A token followed by % must use percent or keep before any other use.
 For parallel stations use a dimensionless station count, minutes per unit and floor complete units per station. Apply downtime only to affected stations. Use عبوة or وحدة as output unit.
+Never insert derived numbers as inputs. Derive group sizes using sub. Copy numbers as strings.
+Use "دقيقة/عبوة" for minutes per item. Count all inputs before numbering step results.
+For independent groups, calculate each group's capacity separately, then add.
+Example with three inputs and two steps: {"inputs":[[0,"60","دقيقة"],[1,"5","دقيقة/عبوة"],[1,"4",""]],"steps":[["div",1,2],["mul",4,3]]}
 The last step is the requested result. Respect scope. No unused inputs or steps.
 If ambiguous, missing data, incompatible time units or unsupported, return {}."""
 
@@ -26,14 +30,20 @@ OPS = {"add":"+","sub":"−","mul":"×","div":"÷","min":"الأصغر","max":"�
        "ceil":"تقريب لأعلى","floor":"تقريب لأسفل","percent":"نسبة","keep":"بعد الخصم"}
 
 
+class ProgramError(ValueError):
+    def __init__(self, code):
+        self.code = code
+        super().__init__(code)
+
+
 def units(text):
     if text == "":
         return {}
     if not isinstance(text,str) or not re.fullmatch(r"[ء-يA-Za-z]{1,18}(/[ء-يA-Za-z]{1,18})?",text):
-        raise ValueError
+        raise ProgramError("unit_error")
     parts=text.split("/")
     if len(parts)==2 and parts[0]==parts[1]:
-        raise ValueError
+        raise ProgramError("unit_error")
     return dict(zip(parts,(1,-1)))
 
 
@@ -43,17 +53,22 @@ def display(unit):
 
 def execute(raw,question,parts):
     if len(raw)>8192:
-        raise ValueError
-    p=json.loads(raw.strip().removeprefix("```json").removesuffix("```"))
+        raise ProgramError("program_size")
+    try:
+        p=json.loads(raw.strip().removeprefix("```json").removesuffix("```"))
+    except (ValueError, RecursionError) as exc:
+        raise ProgramError("json_error") from exc
+    if p == {}:
+        raise ProgramError("no_plan")
     if not isinstance(p,dict) or set(p)!={"inputs","steps"}:
-        raise ValueError
+        raise ProgramError("schema_error")
     sources=[question,*parts]
     values=[]
     trace=[]
     dependencies=[]
     def push(x,u,refs,formula,source=None,pct=False):
         if max(x.numerator.bit_length(),x.denominator.bit_length())>256:
-            raise ValueError
+            raise ProgramError("number_limit")
         dependencies.append(refs)
         values.append((x,u,pct))
         d=x.denominator
@@ -67,42 +82,42 @@ def execute(raw,question,parts):
         trace.append(dict(value=value,unit=display(u),formula=formula,source=source))
     for key,limit in (("inputs",20),("steps",32)):
         if not isinstance(p[key],list) or not 1<=len(p[key])<=limit:
-            raise ValueError
+            raise ProgramError("schema_error")
     for row in p["inputs"]:
         if not isinstance(row,list) or len(row)!=3:
-            raise ValueError
+            raise ProgramError("schema_error")
         i,n,u=row
         if type(i)!=int or not 0<=i<len(sources) or not isinstance(n,str):
-            raise ValueError
+            raise ProgramError("source_error")
         n=n.translate(TRANS)
         matches={mark for token,mark in TOKEN.findall(sources[i].translate(TRANS)) if token==n}
         if len(matches)!=1:
-            raise ValueError
+            raise ProgramError("source_error")
         pct=matches=={"%"}
         if pct and u:
-            raise ValueError
+            raise ProgramError("percent_error")
         push(Fraction(n),units(u),[],n+("%" if pct else ""),i,pct)
     for step in p["steps"]:
         if not isinstance(step,list) or not step or not isinstance(step[0],str):
-            raise ValueError
+            raise ProgramError("step_error")
         op,*refs=step
         unary=op in ("ceil","floor","percent","keep")
         if op not in OPS or len(refs)!=(1 if unary else 2) or any(
                 type(r)!=int or not 1<=r<=len(values) for r in refs):
-            raise ValueError
+            raise ProgramError("step_error")
         a,u,pct=values[refs[0]-1]
         if op in ("percent","keep"):
             if not pct or op=="keep" and a>100:
-                raise ValueError
+                raise ProgramError("percent_error")
             x=a/100 if op=="percent" else 1-a/100
         elif pct:
-            raise ValueError
+            raise ProgramError("percent_error")
         elif unary:
             x=Fraction(math.ceil(a) if op=="ceil" else math.floor(a))
         else:
             b,v,marked=values[refs[1]-1]
             if marked or (op=="div" and not b):
-                raise ValueError
+                raise ProgramError("percent_error" if marked else "zero_division")
             if op in ("mul","div"):
                 sign=1 if op=="mul" else -1
                 combined={k:u.get(k,0)+sign*v.get(k,0) for k in u.keys()|v.keys()}
@@ -110,7 +125,7 @@ def execute(raw,question,parts):
                 x=a*b if op=="mul" else a/b
             else:
                 if u!=v:
-                    raise ValueError
+                    raise ProgramError("unit_error")
                 x={"add":a+b,"sub":a-b,"min":min(a,b),"max":max(a,b)}[op]
         formula=OPS[op]+" #"+str(refs[0]) if unary else f"#{refs[0]} {OPS[op]} #{refs[1]}"
         push(x,u,refs,formula)
@@ -119,7 +134,7 @@ def execute(raw,question,parts):
         if i in used:
             used.update(dependencies[i-1])
     if len(used)!=len(values):
-        raise ValueError
+        raise ProgramError("unused_steps")
     check=scope_check.verify(sources,p["inputs"],values[-1][0],values[-1][1])
     used_inputs={(i,Fraction(n.translate(TRANS))) for i,n,u in p["inputs"]}
     mentioned={(i,Fraction(n)) for i,t in enumerate(sources) for n,_ in TOKEN.findall(t.translate(TRANS))}
