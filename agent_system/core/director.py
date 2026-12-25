@@ -343,7 +343,12 @@ Check whether the answer satisfies the request and is supported by the evidence.
             )
             verdict = _extract_json(response)
 
-            severity = float(verdict.get("severity", 5))
+            if (type(verdict.get("severity")) not in (float, int)
+                    or not 0 <= verdict["severity"] <= 10
+                    or not isinstance(verdict.get("flaws"), list)
+                    or not all(isinstance(f,str) for f in verdict["flaws"])):
+                raise ValueError("Invalid review")
+            severity = float(verdict["severity"])
             severity = max(0.0, min(10.0, severity))
             fabrication = bool(verdict.get("fabrication_detected", False))
             ignored_missing = bool(verdict.get("missing_information_ignored", False))
@@ -357,6 +362,8 @@ Check whether the answer satisfies the request and is supported by the evidence.
             memory.confidence_final = round(max(0.0, min(100.0, adjusted)), 1)
 
             flaws = verdict.get("flaws", [])
+            memory.execution["critique"] = {"severity":severity,
+                "issues":bool(flaws or severity>=5 or fabrication or ignored_missing)}
             if flaws and (severity>=5 or fabrication or ignored_missing):
                 revised=self._invoke(memory, self._director_connector(), "revision",
                     "Revise only material flaws. Use supplied evidence; state unresolved gaps. Do not invent facts.\n" + answer_style(memory.response_detail),
@@ -379,6 +386,7 @@ Check whether the answer satisfies the request and is supported by the evidence.
             )
         except Exception as e:
             memory.confidence_final = round(base_confidence, 1)
+            memory.execution.pop("critique", None)
             memory.stress_test_results = "تعذرت المراجعة النقدية"
             memory.warnings.append("لم تكتمل المراجعة النقدية لهذه الإجابة.")
 
@@ -592,6 +600,11 @@ Check whether the answer satisfies the request and is supported by the evidence.
         finally:
             metrics = memory._runtime.summary()
             memory.execution.update(metrics)
+            from agent_system.core.verification import review
+            evaluation = review(memory, metrics["calls"])
+            memory.execution["verification"] = evaluation
+            if evaluation["critic"] == "same":
+                memory.warnings.append("استُخدم نفس النموذج في التنفيذ والمراجعة. راجع الاستنتاجات المهمة.")
             if any(row.get("finish_reason") == "length" and row["stage"] in ("answer", "synthesis", "revision") for row in metrics["calls"]):
                 memory.warnings.append("قد يكون الرد غير مكتمل. يمكنك طلب المتابعة.")
             memory.completed_at = datetime.now().isoformat()

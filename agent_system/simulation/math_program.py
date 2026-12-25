@@ -1,5 +1,6 @@
 """Bounded arithmetic programs. No evaluation of generated Python or free text."""
 import json
+from . import scope_check
 import math
 import re
 from fractions import Fraction
@@ -15,6 +16,7 @@ References are one-based: inputs first, then previous step results in order.
 Binary steps [op,left_ref,right_ref] allow add, sub, mul, div, min, max.
 Unary [op,ref] allow floor, ceil, percent (x/100), keep (1-x/100).
 A token followed by % must use percent or keep before any other use.
+For parallel stations use a dimensionless station count, minutes per unit and floor complete units per station. Apply downtime only to affected stations. Use عبوة or وحدة as output unit.
 The last step is the requested result. Respect scope. No unused inputs or steps.
 If ambiguous, missing data, incompatible time units or unsupported, return {}."""
 
@@ -118,4 +120,8 @@ def execute(raw,question,parts):
             used.update(dependencies[i-1])
     if len(used)!=len(values):
         raise ValueError
-    return {"calculation":trace,"quotes":[],"answer":""}
+    check=scope_check.verify(sources,p["inputs"],values[-1][0],values[-1][1])
+    used_inputs={(i,Fraction(n.translate(TRANS))) for i,n,u in p["inputs"]}
+    mentioned={(i,Fraction(n)) for i,t in enumerate(sources) for n,_ in TOKEN.findall(t.translate(TRANS))}
+    check["unmatched"]=len(mentioned-used_inputs)
+    return {"calculation":trace,"quotes":[],"answer":"","verification":check}

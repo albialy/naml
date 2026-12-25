@@ -1,3 +1,4 @@
+import {VerificationLog} from "../../components/VerificationLog"
 import {useState} from "react"
 import {useQuery,useQueryClient} from "@tanstack/react-query"
 import {Link} from "react-router-dom"
@@ -54,6 +55,7 @@ export function AdminUsers(){
           if(!u.is_active||window.confirm("إيقاف الحساب وإنهاء صلاحية جلساته؟"))void save({is_active:!u.is_active},u.id)
         }}>{u.is_active?"إيقاف الحساب":"تفعيل الحساب"}</button>}
       </div>
+      <VerificationLog owner={u.id}/>
     </section>)}
   </div>
 }
