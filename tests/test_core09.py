@@ -98,6 +98,57 @@ class StrictTests(unittest.TestCase):
         self.assertNotIn("calculation", r.json())
         self.log.assert_called_with("tester","strict","scope_blocked")
 
+    @staticmethod
+    def with_units(down="دقيقة", cycle="دقيقة/عبوة"):
+        plan = json.loads(GOOD)
+        plan["inputs"][1][2] = down
+        plan["inputs"][2][2] = cycle
+        return json.dumps(plan)
+
+    def test_rate_spellings(self):
+        for cycle in ("دقيقة / عبوة", "دقائق لكل عبوة", "دقيقة لكل عبوة", "دقائق/عبوات"):
+            with self.subTest(cycle=cycle):
+                r = self.ask(self.with_units("دقائق", cycle), repair=True)
+                self.assertEqual(r.json()["attempts"], 1)
+                self.assertEqual(r.json()["calculation"][-1]["value"], "2095")
+                self.assertEqual(r.json()["verification"]["state"], "scope_checked")
+
+    def test_mixed_scale(self):
+        r = self.ask(self.with_units("ساعة"))
+        self.assertEqual(r.status_code, 502)
+        self.assertIn("خطوة الطرح رقم 1", r.json()["detail"])
+        self.assertIn("ساعة", r.json()["detail"])
+        self.assertIn("دقيقة", r.json()["detail"])
+        self.make.assert_called_once()
+
+    def test_unit_repair_info(self):
+        r = self.ask(self.with_units("ساعة"), GOOD, repair=True)
+        self.assertEqual(r.json()["attempts"], 2)
+        self.assertIn("Step 1 (sub)", self.provider.complete.call_args.args[0])
+        self.assertEqual(r.json()["verification"]["state"], "scope_checked")
+
+    def test_malformed_rate(self):
+        r = self.ask(self.with_units(cycle="دقيقة//عبوة"))
+        self.assertEqual(r.status_code, 502)
+        self.assertIn("المدخل رقم 3", r.json()["detail"])
+
+    def test_unit_retry_limit(self):
+        bad = self.with_units("ساعة")
+        r = self.ask(bad, bad, GOOD, repair=True)
+        self.assertIn("بعد محاولة التصحيح", r.json()["detail"])
+        self.assertNotIn("calculation", r.json())
+        self.assertEqual(self.make.call_count, 2)
+
+    def test_reversed_rate(self):
+        r = self.ask(self.with_units(cycle="عبوة/دقيقة"))
+        self.assertEqual(r.status_code, 422)
+        self.assertNotIn("calculation", r.json())
+
+    def test_untrusted_units(self):
+        r = self.ask(self.with_units("private"), self.with_units("private"), repair=True)
+        self.assertNotIn("private", r.text)
+        self.assertNotIn("private", str(self.provider.complete.call_args))
+
     def test_repair(self):
         r = self.ask("secret-response",GOOD,repair=True)
         self.assertEqual(r.json()["attempts"],2)

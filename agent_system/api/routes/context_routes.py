@@ -211,6 +211,7 @@ def ask(body: Ask, identity=Depends(scope), user=Depends(get_current_user)):
         if attempt:
             spend(identity[0], "context", 10)
         meta = {}
+        unit_detail = unit_hint = ""
         stage = "provider_error"
         try:
             client = connector(route)
@@ -236,6 +237,8 @@ def ask(body: Ask, identity=Depends(scope), user=Depends(get_current_user)):
             raise HTTPException(422, str(problem)) from None
         except math_program.ProgramError as error:
             code = error.code
+            if isinstance(error, math_program.UnitError):
+                unit_detail, unit_hint = error.detail, error.hint
             if attempt and code == "schema_error":
                 reason = math_program.refusal_reason(answer)
                 if reason:
@@ -250,8 +253,8 @@ def ask(body: Ask, identity=Depends(scope), user=Depends(get_current_user)):
         verification.record(identity[0], "strict", code)
         if repair_allowed and not attempt and code in REPAIRABLE:
             # Regenerate from original inputs. Never embed untrusted generated text in system instructions.
-            prompt = math_program.PROMPT + "\nRebuild once from the original data. Previous rejection: " + FAILURES[code]
-            if code == "no_plan":
+            prompt = math_program.PROMPT + "\nRebuild once from the original data. Previous rejection: " + (unit_hint or FAILURES[code])
+            if code in {"no_plan", "unit_error"}:
                 prompt += math_program.REPLAN
                 payload = math_program.with_number_index(payload)
             continue
@@ -259,7 +262,9 @@ def ask(body: Ask, identity=Depends(scope), user=Depends(get_current_user)):
         issue = "sources" if code=="source_error" else "format" if code in {"json_error","schema_error","reply_cut"} else "other"
         record(identity, cat, route, 0, time.monotonic()-start, tokens or 0, wait, issue)
         note = "بعد محاولة التصحيح، " if attempt else ""
-        raise HTTPException(502, note + FAILURES[code] + " لم تُعتمد أي نتيجة.")
+        if code == "unit_error" and not repair_allowed:
+            note = "لم يُطلب تصحيح تلقائي. "
+        raise HTTPException(502, note + (unit_detail or FAILURES[code]) + " لم تُعتمد أي نتيجة.")
     elapsed=time.monotonic()-start
     if body.arithmetic:
         trace=result["calculation"]

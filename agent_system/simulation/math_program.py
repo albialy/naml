@@ -13,7 +13,9 @@ Reply with JSON only. Example for 12 items plus 5 items from source 1 and the qu
 {"inputs":[[1,"12","عبوة"],[0,"5","عبوة"]],"steps":[["add",1,2]]}
 Each input is [source id (0=question), exact unsigned decimal token copied from source,
 Arabic unit, or "" for dimensionless]. Use e.g. "عبوة/دقيقة" for a rate.
-Use identical units for quantities of the same kind. No conversions by guessing.
+Use identical canonical units for the same quantity, including singular/plural variants.
+For add, sub, min and max both referenced results must have identical dimensions.
+Use a slash for rates. Never reverse a rate, drop an incompatible unit or guess conversions.
 References are one-based: inputs first, then previous step results in order.
 Binary steps [op,left_ref,right_ref] allow add, sub, mul, div, min, max.
 Unary [op,ref] allow floor, ceil, percent (x/100), keep (1-x/100).
@@ -38,15 +40,43 @@ class ProgramError(ValueError):
         super().__init__(code)
 
 
-def units(text):
+# Exact equivalent spellings only. No scale conversion or inversion of rates.
+_ALIASES = {
+    "دقائق": "دقيقة", "ثواني": "ثانية", "ثوان": "ثانية", "ساعات": "ساعة",
+    "عبوات": "عبوة", "محطات": "محطة", "وحدات": "وحدة",
+}
+_UNIT = r"[ء-يA-Za-z]{1,18}"
+
+
+class UnitError(ProgramError):
+    def __init__(self, detail, hint):
+        super().__init__("unit_error")
+        self.detail = detail
+        self.hint = hint
+
+
+def units(text, index=1):
     if text == "":
         return {}
-    if not isinstance(text,str) or not re.fullmatch(r"[ء-يA-Za-z]{1,18}(/[ء-يA-Za-z]{1,18})?",text):
-        raise ProgramError("unit_error")
-    parts=text.split("/")
-    if len(parts)==2 and parts[0]==parts[1]:
-        raise ProgramError("unit_error")
-    return dict(zip(parts,(1,-1)))
+    if isinstance(text, str) and len(text) <= 60:
+        match = re.fullmatch(rf"({_UNIT})(?:(?:\s*/\s*|\s+لكل\s+)({_UNIT}))?", text.strip())
+        if match:
+            parts = [_ALIASES.get(t, t) for t in match.groups() if t]
+            if len(set(parts)) == len(parts):
+                return dict(zip(parts, (1, -1)))
+    raise UnitError(
+        f"صيغة وحدة المدخل رقم {index} غير صالحة. يلزم أن يحدّد البرنامج وحدة مفردة أو معدلًا مثل دقيقة/عبوة.",
+        f"Input {index}: use a single unit or numerator/denominator with distinct units."
+    )
+
+
+def _dimension_label(unit):
+    if not unit:
+        return "بلا وحدة"
+    # Avoid echoing arbitrary generated content or growing large displays.
+    if len(unit) > 3 or any(k not in _ALIASES.values() for k in unit):
+        return "وحدة أخرى"
+    return display(unit)
 
 
 def display(unit):
@@ -98,8 +128,8 @@ def execute(raw,question,parts):
         pct=matches=={"%"}
         if pct and u:
             raise ProgramError("percent_error")
-        push(Fraction(n),units(u),[],n+("%" if pct else ""),i,pct)
-    for step in p["steps"]:
+        push(Fraction(n),units(u, len(values)+1),[],n+("%" if pct else ""),i,pct)
+    for step_index, step in enumerate(p["steps"], 1):
         if not isinstance(step,list) or not step or not isinstance(step[0],str):
             raise ProgramError("step_error")
         op,*refs=step
@@ -127,7 +157,14 @@ def execute(raw,question,parts):
                 x=a*b if op=="mul" else a/b
             else:
                 if u!=v:
-                    raise ProgramError("unit_error")
+                    name = {"sub":"الطرح", "add":"الجمع", "max":"اختيار الأكبر", "min":"اختيار الأصغر"}[op]
+                    raise UnitError(
+                        f"تعارض في خطوة {name} رقم {step_index}. المرجع {refs[0]} ({_dimension_label(u)}) "
+                        f"والمرجع {refs[1]} ({_dimension_label(v)}) غير متوافقين.",
+                        f"Step {step_index} ({op}) references {refs[0]} and {refs[1]} with incompatible dimensions. "
+                        "Recheck reference numbering, counts, rate orientation and units against the sources. "
+                        "Never erase units to force a match."
+                    )
                 x={"add":a+b,"sub":a-b,"min":min(a,b),"max":max(a,b)}[op]
         formula=OPS[op]+" #"+str(refs[0]) if unary else f"#{refs[0]} {OPS[op]} #{refs[1]}"
         push(x,u,refs,formula)
@@ -143,7 +180,7 @@ def execute(raw,question,parts):
     check["unmatched"]=len(mentioned-used_inputs)
     return {"calculation":trace,"quotes":[],"answer":"","verification":check}
 
-# Only used for one explicitly approved retry after an empty program.
+# Only used for one explicitly approved retry after an empty program or invalid units.
 REPLAN = """
 On this retry, use number_index as a transcription aid only. Keys are source IDs,
 not quantities. Read the original Arabic for the role and units of each number.
