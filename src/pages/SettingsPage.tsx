@@ -1,3 +1,4 @@
+import "./research.css"
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -70,5 +71,34 @@ function ModelPreferences() {
 
 export function SettingsPage() {
   const user = useAuthStore(s => s.user);
-  return <div className="max-w-3xl mx-auto"><h1 className="text-2xl font-bold mb-6">إعدادات الحساب</h1>{user?.role === "super_admin" && <ModelPreferences />}<GitHubAccount /></div>;
+  return <div className="max-w-3xl mx-auto"><h1 className="text-2xl font-bold mb-6">إعدادات الحساب</h1>{user?.role === "super_admin" && <ModelPreferences />}<AccountPassword /><GitHubAccount /></div>;
+}
+
+function AccountPassword(){
+  const [msg,setMsg]=useState("")
+  const [busy,setBusy]=useState(false)
+  const logout=useAuthStore(s=>s.logout)
+  return <section className="nr" dir="rtl">
+    <details className="nrbox">
+      <summary>تغيير كلمة المرور</summary>
+      <form onSubmit={async e=>{
+        e.preventDefault()
+        const f=new FormData(e.currentTarget)
+        if(f.get("next")!==f.get("repeat")){setMsg("كلمتا المرور مختلفتان");return}
+        setBusy(true)
+        try{
+          await apiClient.post("/auth/change-password",{old_password:f.get("current"),new_password:f.get("next")})
+          logout()
+          window.location.replace("/login")
+        }catch{setMsg("تحقق من كلمة المرور الحالية واختر كلمة جديدة مختلفة.")}
+        finally{setBusy(false)}
+      }}>
+        <small>للحسابات التي تستخدم كلمة مرور. بعد التغيير ستحتاج لتسجيل الدخول من جديد على كل الأجهزة.</small>
+        <label>كلمة المرور الحالية<input type="password" name="current" autoComplete="current-password" required/></label>
+        <label>كلمة مرور جديدة من 12 إلى 128 حرفًا<input type="password" name="next" autoComplete="new-password" required minLength={12} maxLength={128}/></label>
+        <label>تأكيد كلمة المرور<input type="password" name="repeat" autoComplete="new-password" required/></label>
+        <p role="status">{msg}</p><button disabled={busy}>تغيير كلمة المرور وتسجيل الخروج</button>
+      </form>
+    </details>
+  </section>
 }

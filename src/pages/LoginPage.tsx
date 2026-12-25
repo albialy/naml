@@ -14,6 +14,9 @@ import { githubAuthMessage } from "../lib/githubAuth";
 export function LoginPage() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [activate,setActivate]=useState(false)
+  const [replacement,setReplacement]=useState("")
+  const [confirm,setConfirm]=useState("")
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const { login } = useAuthStore();
@@ -24,14 +27,17 @@ export function LoginPage() {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
+    if(activate && replacement!==confirm){setError("كلمتا المرور مختلفتان");return}
     setIsLoading(true);
 
     try {
       const response = await apiClient.post(endpoints.auth.login, {
         username,
         password,
+        replacement:activate?replacement:undefined,
       });
 
+      if(response.data.change_required){setActivate(true);return}
       const token = response.data.access_token || response.data.token;
       const user = response.data.user || {
         id: response.data.id || "unknown-id",
@@ -45,9 +51,9 @@ export function LoginPage() {
 
       login(token, user);
 
-      navigate("/");
+      navigate(response.data.reviewer?"/research":"/");
     } catch (err: any) {
-      console.error("Login error:", err);
+
       let errMsg = "فشل تسجيل الدخول. تأكد من صحة البيانات.";
       if (err.response?.data?.detail?.error) {
         errMsg = err.response.data.detail.error;
@@ -100,7 +106,7 @@ export function LoginPage() {
                     type="text"
                     placeholder="اسم المستخدم"
                     value={username}
-                    onChange={(e) => setUsername(e.target.value)}
+                    autoComplete="username" onChange={(e) => {setActivate(false);setUsername(e.target.value)}}
                     required
                   />
                 </div>
@@ -109,11 +115,16 @@ export function LoginPage() {
                     type="password"
                     placeholder="كلمة المرور"
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    autoComplete="current-password" onChange={(e) => {setActivate(false);setPassword(e.target.value)}}
                     required
                   />
                 </div>
 
+                {activate && <div className="space-y-3">
+                  <p>أول دخول للحساب. اختر كلمة مرور شخصية مختلفة من 12 إلى 128 حرفًا.</p>
+                  <Input type="password" autoComplete="new-password" minLength={12} maxLength={128} required placeholder="كلمة المرور الجديدة" value={replacement} onChange={e=>setReplacement(e.target.value)}/>
+                  <Input type="password" autoComplete="new-password" required placeholder="تأكيد كلمة المرور" value={confirm} onChange={e=>setConfirm(e.target.value)}/>
+                </div>}
                 {error && (
                   <div className="text-red-500 text-sm text-center bg-red-500/10 p-2 rounded">
                     {error}
@@ -127,7 +138,7 @@ export function LoginPage() {
                   size="lg"
                   isLoading={isLoading}
                 >
-                  تسجيل الدخول
+                  {activate?"حفظ كلمة المرور والدخول":"تسجيل الدخول"}
                 </Button>
 
                 <div className="relative py-4 flex items-center justify-center">
