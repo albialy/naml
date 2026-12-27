@@ -1,3 +1,4 @@
+import {ResultTools} from "./ResultTools"
 import { useState } from "react"
 import { createPortal } from "react-dom"
 import { Printer } from "lucide-react"
@@ -343,6 +344,11 @@ export function Report({ run, cmp }: { run: Detail; cmp: DataTable | null }) {
           </Button>
         )}
       </div>
+      {run.result&&<ResultTools report={{title:run.name,summary:methods[kindOf(run.spec)]+" · "+date(run.completed_at||run.created_at),
+        notes:["التكرارات "+run.repetitions+" · رقم إعادة التجربة "+run.seed,run.spec.assumptions,...run.result.limitations],
+        tables:[{title:"مؤشرات التجربة",columns:["المؤشر","القيمة","الوحدة","الأدنى","الأعلى"],rows:indicators(run.result).map(m=>[m.label,m.value,m.unit,m.range?.min??null,m.range?.max??null])},
+          ...renderedTables(run),...(cmp?[cmp]:[]),...inputs(run.spec)],
+        sources:[run.spec.data_source,...(run.evidence||[]).map(e=>[e.field,e.source,e.location,e.value,e.url].filter(Boolean).join(" · "))].filter(Boolean)}}/>}
       <Sheet run={run} cmp={null} />
       {run.result &&
         createPortal(

@@ -1,0 +1,15 @@
+.nm-actions-export{margin-block:.55rem}
+.nm-actions-export>button,.nm-export button,.nm-export label{display:inline-flex;align-items:center;gap:.6rem}
+#root .nm-export{margin:auto;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:0;width:min(94vw,460px);max-height:90dvh;box-shadow:0 24px 90px #00122152;text-align:right}
+.nm-export::backdrop{background:#02151ec2}
+.nm-export>div{padding:clamp(16px,4vw,26px)}
+.nm-export header{display:flex;align-items:center;justify-content:space-between;font-size:1.2rem}
+.nm-export header button{padding:8px}
+.nm-export p{margin:10px 0;max-height:18vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.nm-export fieldset{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:21px 0;min-width:0}
+#root .nm-export fieldset button{background:var(--surface);color:var(--ink);box-shadow:var(--raise);padding:12px;min-height:46px;justify-content:flex-start;border-radius:13px;font-size:.97rem;font-weight:600;cursor:pointer}
+#root .nm-export fieldset button:is(:hover,:focus-visible){background:var(--tint);box-shadow:var(--sink)}
+.nm-export fieldset svg{width:18px;height:18px;color:var(--accent)}
+.nm-export [role=status]{min-height:1.6rem;color:var(--accent);margin-top:8px}
+.nm-export textarea{width:100%}
+@media(max-width:350px){.nm-export fieldset{grid-template-columns:1fr}}
