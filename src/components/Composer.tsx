@@ -1,3 +1,4 @@
+import {FileDrop} from "./FileDrop"
 import { useRef, useState, useEffect } from "react";
 import { imageDataUrl, maxImageBytes } from "../lib/imageAttachments";
 import { Paperclip, Send, X } from "lucide-react";
@@ -39,7 +40,7 @@ export function Composer({
   const selectedImages = pictures.length ? pictures.map((p) => p.url) : undefined;
   const visual = !!selectedImages || !!savedImagePreview;
   const [documentFile, setDocumentFile] = useState<File>();
-  const [dragging, setDragging] = useState(false);
+
   const pendingRead = useRef(false);
   const previousReset = useRef(resetKey);
   useEffect(() => {
@@ -115,18 +116,13 @@ export function Composer({
   return (
     <form
       onSubmit={e => { e.preventDefault(); void submit(); }}
-      onDragOver={e => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDragging(true); } }}
-      onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false); }}
-      onDrop={e => {
-        if (!e.dataTransfer.types.includes("Files")) return;
-        e.preventDefault(); setDragging(false); void attach(Array.from(e.dataTransfer.files));
-      }}
       onPaste={e => {
         const files = Array.from(e.clipboardData.files);
         if (files.length) { e.preventDefault(); void attach(files); }
       }}
-      className={"glass composer-panel rounded-3xl p-4 md:p-5 " + (dragging ? "ring-2 ring-sky-500" : "")}
+      className="glass composer-panel rounded-3xl p-4 md:p-5"
     >
+      <FileDrop disabled={busy||reading} onFiles={attach}/>
       <div className="composer-editor">
         <div className="composer-measure" aria-hidden="true">{text + "\u200b"}</div>
         <textarea
@@ -196,9 +192,7 @@ export function Composer({
           {busy ? "جارٍ الإرسال" : running ? "إيقاف وإرسال التوجيه" : "إرسال"}
         </Button>
       </div>
-      <p className="text-xs muted mt-3">
-        {running ? "اكتب توجيهك، ثم اضغط إيقاف وإرسال التوجيه لاستكمال الحوار به." : "Enter للإرسال · Shift+Enter لسطر جديد · اسحب المرفق هنا أو الصقه بـ Ctrl+V" + (onExperiment ? " · Excel وPDF للمحاكاة" : "")}
-      </p>
+      {running && <p>اكتب توجيهك ثم اضغط إيقاف وإرسال التوجيه.</p>}
       {(error || fileError) && (
         <p role="alert" className="text-red-700 text-sm mt-3">
           {error || fileError}

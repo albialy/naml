@@ -32,7 +32,7 @@ function ArithmeticReport({rows,hits,check}:{rows:Step[];hits:Hit[];check?:Verif
     <details><summary>المقاطع المرسلة</summary>{hits.map((h,i)=><blockquote key={i}>{i+1} · <bdi>{h.name}</bdi> · السطور {h.line}–{h.end}<br/>{h.body}</blockquote>)}</details>
   </>
 }
-type Result = {attempts?:number;verification?:Verification;calculation?:Step[];audit?:Audit; answer:string; quotes:{id:number; text:string}[]; receipt:string}
+type Result = {reused?:boolean;switched?:boolean;memorySaved?:boolean;attempts?:number;verification?:Verification;calculation?:Step[];audit?:Audit; answer:string; quotes:{id:number; text:string}[]; receipt:string}
 const base="/simulation/context"
 async function disk(key:string, files?:File[] | null):Promise<File[]> {
   return new Promise((resolve,reject)=>{
@@ -69,6 +69,11 @@ export function ContextPanel({projectId,useText,batch,q,leave,searchId,ready,wor
 
   const [hits,setHits]=useState<Hit[]|null>(null)
   const [ids,setIds]=useState<number[]>([])
+  const [models,setModels]=useState<Record<string,string>>({})
+  const [budget,setBudget]=useState(1)
+  const [bench,setBench]=useState<{model:string;status:string;tokens?:number;seconds?:number;verified:boolean}[]>([])
+  const stop=useRef(false)
+  useEffect(()=>()=>{stop.current=true},[])
   const [services,setServices]=useState<string[]>([])
   const [busy,setBusy]=useState("")
   const [notice,setNotice]=useState("")
@@ -88,7 +93,7 @@ export function ContextPanel({projectId,useText,batch,q,leave,searchId,ready,wor
   },[searchId,q,count,busy])
   const selected=(hits||[]).filter((_,i)=>ids.includes(i))
   const draft=[q,...selected.map((h,i)=>"["+(i+1)+"] "+h.name+" · "+h.line+"–"+h.end+"\n"+h.body)].join("\n\n")
-  function reset(){setHits(null);setIds([]);setResult(null);setNotice("")}
+  function reset(){setBench([]);setHits(null);setIds([]);setResult(null);setNotice("")}
   function load(list:File[]){
     reset()
     if(!list.length)return
@@ -109,7 +114,7 @@ export function ContextPanel({projectId,useText,batch,q,leave,searchId,ready,wor
   useEffect(()=>{
     if(!uid)return
     let alive=true
-    apiClient.get(base,{params}).then(r=>{if(alive && Array.isArray(r.data.services))setServices(r.data.services)}).catch(()=>{})
+    apiClient.get(base,{params}).then(r=>{if(alive && Array.isArray(r.data.services)){setServices(r.data.services);setModels(r.data.models||{})}}).catch(()=>{})
     setBusy("جارٍ استعادة الملفات…")
     if(batch.length) load(batch)
     else disk(key).then(list=>{
@@ -130,12 +135,37 @@ export function ContextPanel({projectId,useText,batch,q,leave,searchId,ready,wor
     finally{setBusy("")}
   }
   const [allowRepair,setAllowRepair]=useState(false)
+  const [memory,setMemory]=useState(false)
+  const [alternate,setAlternate]=useState(false)
+  const routes=Object.keys(models)
+  async function compare(){
+    const total=budget*routes.length
+    if(!total||total>10||busy||!window.confirm("سيُرسل السؤال والمقاطع المحددة إلى "+Object.values(models).join(" و ")+" ضمن "+total+" طلبات بحد أقصى. قد تُحتسب تكلفة كل طلب. هل توافق؟"))return
+    stop.current=false
+    setResult(null);setBench([]);setNotice("")
+    try{
+      for(let i=0;i<total&&!stop.current;i++){
+        const route=routes[i%routes.length],model=models[route]
+        setBusy("اختبار "+(i+1)+" من "+total)
+        try{
+          const {data}=await apiClient.post(base+"/ask",{arithmetic:true,benchmark:route,confirmed:true,services,question:q,excerpts:selected.map(h=>h.body)},{params,timeout:52000})
+          const last=data.calculation.at(-1),verified=data.verification.state==="scope_checked"
+          setBench(rows=>[...rows,{model,status:last.value+" "+last.unit+(verified?" · تحقق مستقل":" · حساب فقط"),verified,tokens:data.audit?.tokens,seconds:data.audit?.seconds}])
+        }catch(e:any){
+          setBench(rows=>[...rows,{model,status:problem(e),verified:false}])
+          if(!e.response||[401,403,429].includes(e.response.status))break
+        }
+      }
+    }finally{setBusy("")}
+  }
   async function ask(arithmetic=false){
-    const repair=arithmetic && allowRepair
-    const extra=repair?" أوافق أيضًا على إعادة إرسال نفس البيانات مرة واحدة لنفس الخدمة لتصحيح البرنامج عند الحاجة. قد تُحسب تكلفة الطلبين.":""
-    if(!window.confirm("سيُرسل السؤال ونص المقاطع المحددة إلى خادم نمل ثم إلى خدمة واحدة من "+services.join(" أو ")+" وقد تُحسب تكلفة."+extra+" هل توافق؟"))return
+    const repair=arithmetic && allowRepair, fallback=arithmetic&&alternate
+    const extra=(repair?" أسمح بتصحيح البرنامج بنفس الخدمة.":"")+(fallback?" أسمح بإرسال نفس البيانات إلى مسار بديل من الخدمات المذكورة عند تعذّر الاتصال.":"")
+    const info=arithmetic&&memory?"سيحاول الخادم إعادة تنفيذ برنامج محفوظ والتحقق منه أولًا. إن تعذّر ذلك، قد يحفظ بنية البرنامج الناجح. ":""
+    if(!window.confirm(info+"سيصل السؤال والمقاطع إلى خادم نمل وقد تُرسل إلى "+services.join(" أو ")+". "+extra+" الحد الأقصى "+(repair||fallback?"طلبان":"طلب واحد")+" وقد تُحتسب تكلفة كل طلب. هل توافق؟"))return
+    setAlternate(false)
     setAllowRepair(false);setNegative(false);setBusy(arithmetic?"جارٍ إعداد برنامج الحساب وتنفيذه…":"جارٍ التحقق من الاقتباسات…");setResult(null);setNotice("")
-    try{const reply=(await apiClient.post(base+"/ask",{arithmetic,repair,question:q,excerpts:selected.map(h=>h.body),confirmed:true,services},{params,timeout:repair?95000:52000})).data
+    try{const reply=(await apiClient.post(base+"/ask",{arithmetic,repair,memory:arithmetic&&memory,fallback,question:q,excerpts:selected.map(h=>h.body),confirmed:true,services},{params,timeout:repair||fallback?95000:52000})).data
       if(arithmetic && (!Array.isArray(reply.calculation)||!reply.calculation.length)){
         setNotice("لم يرد سجل تنفيذ. لن تُعرض نتيجة حسابية.")
         return
@@ -167,7 +197,7 @@ export function ContextPanel({projectId,useText,batch,q,leave,searchId,ready,wor
       </>}
       {hits?.length===0 && <p>لم أجد تطابقًا. جرّب كلمات من المستند.</p>}
       {hits?.map((h,i)=><label key={i} className="block border rounded-xl p-3">
-        <input type="checkbox" checked={ids.includes(i)} onChange={()=>{setResult(null);setNotice("");setIds(ids.includes(i)?ids.filter(n=>n!==i):[...ids,i])}}/>
+        <input type="checkbox" checked={ids.includes(i)} onChange={()=>{setResult(null);setBench([]);setNotice("");setIds(ids.includes(i)?ids.filter(n=>n!==i):[...ids,i])}}/>
         <bdi className="break-all"> {h.name} </bdi> · السطور {h.line}–{h.end}
         <span className="block whitespace-pre-wrap max-h-40 overflow-auto break-words" dir="auto">{h.body}</span>
       </label>)}
@@ -179,17 +209,33 @@ export function ContextPanel({projectId,useText,batch,q,leave,searchId,ready,wor
         {!!services.length && <section className="nm-card">
           <div className="nm-top"><strong>استخدام المقاطع المحددة</strong><span>خدمة خارجية</span></div>
           <p>للحساب اطلب نتيجة واحدة بأرقام صريحة ووحدات متسقة. يقترح النموذج العمليات وينفّذها خادم نمل.</p>
-          <label className="flex items-center gap-2 my-3 text-sm">
-            <input type="checkbox" checked={allowRepair} onChange={e=>setAllowRepair(e.target.checked)}/>
-            السماح بمحاولة تصحيح واحدة للحساب الصارم بنفس الخدمة. قد تُحتسب كطلب إضافي.
-          </label>
+          <div className="naml-choices">
+            <label><input type="checkbox" checked={allowRepair} onChange={e=>setAllowRepair(e.target.checked)}/>السماح بمحاولة تصحيح واحدة، بما فيها أخطاء منطق الحساب.</label>
+            {(routes.length>1||services.length>1)&&<label><input type="checkbox" checked={alternate} onChange={e=>setAlternate(e.target.checked)}/>السماح بمسار بديل عند فشل الاتصال.</label>}
+            <label><input type="checkbox" checked={memory} onChange={e=>setMemory(e.target.checked)}/>حفظ وإعادة استخدام طريقة الحل بعد التحقق المستقل في هذا المشروع.</label>
+          </div>
           <div className="nm-actions"><button className="nm-primary" type="button" onClick={()=>ask(true)}>حساب صارم</button>
           <button className="sim-chip" type="button" onClick={()=>ask()}>تحليل خارجي للمقاطع المحددة</button></div>
           <small>قد يتوقف الحساب الصارم إذا احتوت المقاطع على أرقام زائدة. التحليل النصي لا يتحقق من الأرقام. يتطلب كل خيار موافقتك قبل الإرسال.</small>
         </section>}
+        {routes.length>0&&<details className="naml-run"><summary>مختبر المدير · قياس ثبات الحساب</summary>
+          <p>اختبار السؤال الحالي دون ذاكرة أو تصحيح، بالتناوب بين المسارات المفعّلة. كل تشغيل يستهلك من حصة الساعة.</p>
+          <p dir="ltr">{Object.values(models).join(" · ")}</p>
+          <div className="naml-choices"><label>التكرار لكل نموذج
+            <select value={budget} onChange={e=>setBudget(Number(e.target.value))}>
+              {Array.from({length:Math.floor(10/routes.length)},(_,i)=><option key={i} value={i+1}>{i+1}</option>)}
+            </select>
+          </label></div>
+          <button type="button" className="sim-chip" onClick={compare}>تشغيل المقارنة ({routes.length*budget})</button>
+          {bench.length>0&&<><p>مطابقة مستقلة في {bench.filter(b=>b.verified).length} من {bench.length} محاولة</p>
+          {bench.map((b,i)=><p key={i}><bdi>{b.model}</bdi> · {b.status} · {b.seconds??"—"} ثانية · {b.tokens??"—"} توكن</p>)}</>}
+        </details>}
       </>}
       {result && <article className="nm-card">
-        {result.attempts===2 && <p>نجح التنفيذ بعد محاولة تصحيح واحدة. راجع سبب رفض المحاولة الأولى في سجل التحقق.</p>}
+        {result.reused&&<p>أُعيد تنفيذ طريقة محفوظة بالأرقام الحالية والتحقق منها دون طلب خارجي.</p>}
+        {result.memorySaved&&<p>حُفظت طريقة الحل لإعادة التحقق منها عند الاستخدام.</p>}
+        {result.switched&&<p>نجح التنفيذ على المسار البديل.</p>}
+        {result.attempts===2 && !result.switched && <p>نجح التنفيذ بعد محاولة تصحيح واحدة. راجع سبب رفض المحاولة الأولى في سجل التحقق.</p>}
         {result.calculation?<ArithmeticReport rows={result.calculation} hits={selected} check={result.verification}/>:<>
         <div className="nm-top"><strong>تحليل المقاطع</strong><span>تمت مطابقة الاقتباسات</span></div>
         <small>راجع الاستنتاجات والأرقام. التحقق هنا يخص نصوص الاقتباسات فقط.</small>
@@ -212,6 +258,7 @@ export function ContextPanel({projectId,useText,batch,q,leave,searchId,ready,wor
           {Object.entries(reasons).map(([k,label])=><button type="button" className="sim-chip" key={k} onClick={()=>rate(false,k)}>{label}</button>)}</div>}
       </article>}
     </fieldset>
+    {busy.startsWith("اختبار ")&&<button type="button" className="sim-chip" onClick={()=>{stop.current=true}}>إيقاف بعد الطلب الحالي</button>}
     <p role="status">{busy||notice}</p>
   </section>
 }

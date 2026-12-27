@@ -3,6 +3,9 @@ import { useAuthStore } from "../store/authStore";
 
 // Keep an uncertain submission's key across retry/reload without storing message text.
 export async function postTask(body: unknown) {
+  let zone: string | undefined
+  try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone } catch {}
+  body = {...(body as object), client_timezone:zone, utc_offset_minutes:-new Date().getTimezoneOffset()}
   const bytes = new TextEncoder().encode(JSON.stringify(body));
   const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), b => b.toString(16).padStart(2, "0")).join("");
   const storageKey = "naml-pending-requests:" + useAuthStore.getState().user?.id;

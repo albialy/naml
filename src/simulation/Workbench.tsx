@@ -1,3 +1,4 @@
+import {FileDrop} from "../components/FileDrop"
 import { RichText, Capacity } from "./Output"
 import { VerificationLog } from "../components/VerificationLog"
 import { ContextPanel } from "./ContextPanel"
@@ -209,9 +210,8 @@ export function Workbench({
           if(local)find(); else go()
         }}
         className="space-y-3 naml-compose"
-        onDragOver={e=>e.preventDefault()}
-        onDrop={e=>{e.preventDefault();attach(Array.from(e.dataTransfer.files))}}
       >
+        <FileDrop disabled={busy||searchBusy} onFiles={attach}/>
         <label className="sim-field">
           <span className="sr-only">وصف التجربة</span>
           <textarea
@@ -224,7 +224,7 @@ export function Workbench({
             placeholder={
               current
                 ? "اطلب تعديل التجربة أو صف سؤالًا آخر…"
-                : "مثلاً، أين يطول الانتظار في مركز الخدمة؟"
+                : "اكتب سؤالك هنا أو اسحب ملفًا إلى الصفحة…"
             }
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => {
@@ -262,7 +262,6 @@ export function Workbench({
             }}
           />
         </div>
-        <small>{local?"السؤال للبحث على جهازك فقط. حد البحث ٦٠٠ حرف.":"اسحب الملفات هنا. النصوص والأكواد تُقرأ محليًا، ورفع PDF أو XLSX يحتاج موافقتك."}</small>
       </form>
       {local && <ContextPanel key={revision} projectId={projectId} batch={batch} q={q} searchId={searchId} ready={setCanSearch} working={setSearchBusy}
         leave={leaveSearch} useText={text=>{setQ(text);leaveSearch()}}/>}

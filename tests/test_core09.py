@@ -2,7 +2,7 @@
 import json
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch, Mock
+from unittest.mock import patch, Mock, ANY
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from agent_system.api.routes import context_routes as api
@@ -58,7 +58,7 @@ class StrictTests(unittest.TestCase):
     def test_no_implicit_retry(self):
         self.assertEqual(self.ask("secret-response").status_code,502)
         self.make.assert_called_once()
-        self.log.assert_called_once_with("tester","strict","json_error")
+        self.log.assert_called_once_with("tester","strict","json_error", shape=None, execution=ANY)
 
     def test_empty_plan_repair(self):
         r = self.ask("{}", GOOD, repair=True)
@@ -96,7 +96,7 @@ class StrictTests(unittest.TestCase):
         r = self.ask("{}", BAD, repair=True)
         self.assertEqual(r.status_code, 422)
         self.assertNotIn("calculation", r.json())
-        self.log.assert_called_with("tester","strict","scope_blocked")
+        self.log.assert_called_with("tester","strict","scope_blocked", shape=None, execution=ANY)
 
     @staticmethod
     def with_units(down="دقيقة", cycle="دقيقة/عبوة"):
@@ -172,13 +172,13 @@ class StrictTests(unittest.TestCase):
     def test_provider(self):
         self.provider.last_result={"status_code":429}
         self.assertEqual(self.ask(GOOD,repair=True).status_code,502)
-        self.log.assert_called_once_with("tester","strict","provider_limit")
+        self.log.assert_called_once_with("tester","strict","provider_limit", shape=None, execution=ANY)
         self.make.assert_called_once()
 
     def test_truncated(self):
         self.provider.last_result={"status_code":200,"finish_reason":"length"}
         self.assertEqual(self.ask(GOOD).status_code,502)
-        self.log.assert_called_once_with("tester","strict","reply_cut")
+        self.log.assert_called_once_with("tester","strict","reply_cut", shape=None, execution=ANY)
 
     def test_other_domain(self):
         raw=json.dumps(dict(inputs=[[1,"12","كتاب"],[0,"8","كتاب"]],steps=[["add",1,2]]))
@@ -194,7 +194,7 @@ class StrictTests(unittest.TestCase):
                          (json.dumps(dict(inputs=INPUTS,steps=[["sub",1,2]])),"unused_steps")]:
             with self.subTest(code=code):
                 self.assertEqual(self.ask(raw).status_code,502)
-                self.log.assert_called_with("tester","strict",code)
+                self.log.assert_called_with("tester","strict",code, shape=None, execution=ANY)
 
 if __name__=="__main__":
     unittest.main()

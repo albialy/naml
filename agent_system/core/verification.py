@@ -14,9 +14,11 @@ def history(uid):
     return get_database().get_document(key(uid), [])
 
 
-def record(uid, method, state, *, severity=None, critic="none", shape=None):
+def record(uid, method, state, *, severity=None, critic="none", shape=None, execution=None):
     event = dict(version=1, method=method, state=state, severity=severity,
                  critic=critic, eligible=False, at=datetime.now(timezone.utc).isoformat())
+    if execution:
+        event["execution"] = execution
     if shape:
         event["shape"]=hashlib.sha256(shape.encode()).hexdigest()[:16]
     if uid:

@@ -24,6 +24,8 @@ class Reference(BaseModel):
     text: str = Field(min_length=1, max_length=6000)
 
 class TaskRequest(BaseModel):
+    client_timezone: Optional[str] = Field(default=None, max_length=80)
+    utc_offset_minutes: Optional[int] = Field(default=None, ge=-720, le=840, strict=True)
     task: str = Field(min_length=1, max_length=20000)
     conversation_id: Optional[str] = None
     project_id: Optional[str] = None
@@ -98,6 +100,7 @@ def create_task(request: TaskRequest, background_tasks: BackgroundTasks, current
 
     memory = SharedMemory(task_original=request.task, user_id=current_user.id)
     memory.response_detail = request.response_detail
+    memory.execution.update(timezone=request.client_timezone, offset=request.utc_offset_minutes)
     from agent_system.core.projects import model_settings, get_project
     project_id = request.project_id
     if request.conversation_id:
