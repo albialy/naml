@@ -1,5 +1,6 @@
 """Optional synthesis of user-selected excerpts. No automatic cross-provider retry."""
 import hashlib
+import logging
 import json
 import math
 import os
@@ -14,8 +15,8 @@ from agent_system.core.auth.models import UserRole
 
 from agent_system.core.database import get_database
 from agent_system.simulation.models import Strict
-from agent_system.simulation import math_program
-from agent_system.simulation.scope_check import ScopeError
+from agent_system.simulation import math_program, experience
+from agent_system.simulation.scope_check import ScopeError, ResultMismatch
 from agent_system.core import verification
 from .reading import scope
 from .simulation_intake import spend
@@ -33,6 +34,9 @@ Return only JSON {"answer":"... [1]", "quotes":[{"id":1,"text":"exact verbatim e
 class Ask(Strict):
     arithmetic: bool = False
     repair: bool = Field(default=False, strict=True)
+    memory: bool = Field(default=False, strict=True)
+    fallback: bool = Field(default=False, strict=True)
+    benchmark: Literal["small", "large", "ultra"] | None = None
     question: str = Field(min_length=1, max_length=600)
     excerpts: list[str] = Field(min_length=1, max_length=6)
     confirmed: bool
@@ -48,9 +52,19 @@ def options(user):
 
 
 @router.get("")
-def available(identity=Depends(scope)):
+def available(identity=Depends(scope), user=Depends(get_current_user)):
     routes = options(identity[0])
-    return {"services": sorted({"NVIDIA" if k=="ultra" else "Groq" for k in routes})}
+    result = {"services": sorted({"NVIDIA" if k=="ultra" else "Groq" for k in routes})}
+    if getattr(user,"role",None)==UserRole.SUPER_ADMIN:
+        result["models"] = {k: model_name(k) for k in routes}
+    return result
+
+
+def model_name(route):
+    if route == "ultra":
+        from agent_system.core.connectors.nvidia_connector import ULTRA
+        return ULTRA
+    return MODELS[route]
 
 
 def key(identity, category):
@@ -196,6 +210,26 @@ def ask(body: Ask, identity=Depends(scope), user=Depends(get_current_user)):
     payload=json.dumps({"question":body.question,"sources":dict(enumerate(body.excerpts,1))},ensure_ascii=False)
     if len(payload.encode())>6000:
         raise HTTPException(413,"قلّل عدد المقاطع قبل الإرسال.")
+    admin = getattr(user, "role", None) == UserRole.SUPER_ADMIN
+    if body.benchmark:
+        if not admin or not body.arithmetic or body.benchmark not in routes:
+            raise HTTPException(403, "المسار غير مصرح به.")
+        if body.repair or body.fallback or body.memory:
+            raise HTTPException(422, "المقارنة تتطلب طلبًا واحدًا دون ذاكرة أو إعادة.")
+        routes = [body.benchmark]
+    cache_key = key(identity, "templates-v1")
+    sources = [body.question, *body.excerpts]
+    run_id = uuid.uuid4().hex
+    if body.arithmetic and body.memory:
+        try:
+            cached = experience.replay(get_database(), cache_key, sources)
+        except Exception:
+            cached = None  # A stale template must not bypass verification.
+        if cached:
+            verification.record(identity[0], "strict", "scope_checked", execution={
+                "run": run_id, "model": "local", "attempt": 0, "tokens": 0,
+                "trace": cached["calculation"], "project": identity[1]})
+            return dict(cached, attempts=0, reused=True)
     cat="arithmetic" if body.arithmetic else "multi" if len(body.excerpts)>1 else "single"
     previous=get_database().get_document(key(identity,cat),{})
     selected_at=time.time()
@@ -205,11 +239,26 @@ def ask(body: Ask, identity=Depends(scope), user=Depends(get_current_user)):
     spend(identity[0],"context",10)
     start=time.monotonic()
     repair_allowed = body.arithmetic and body.repair
+    fallback_allowed = body.arithmetic and body.fallback
+    switched = False
     prompt = math_program.PROMPT if body.arithmetic else PROMPT
     tokens = None
-    for attempt in range(2 if repair_allowed else 1):
+    def log_attempt(state, trace=None, shape=None, detail=""):
+        if not body.arithmetic:
+            return
+        data = dict(run=run_id, project=identity[1], model=model_name(route), attempt=attempt+1,
+                    seconds=round(time.monotonic()-started, 3), tokens=count,
+                    status=meta.get("status_code"), detail=detail, benchmark=bool(body.benchmark),
+                    operations=experience.operations(answer))
+        if trace:
+            data["trace"] = trace
+        verification.record(identity[0], "strict", state, shape=shape, execution=data)
+
+    for attempt in range(2 if repair_allowed or fallback_allowed else 1):
         if attempt:
             spend(identity[0], "context", 10)
+        started = time.monotonic()
+        count = answer = None
         meta = {}
         unit_detail = unit_hint = ""
         stage = "provider_error"
@@ -226,13 +275,21 @@ def ask(body: Ask, identity=Depends(scope), user=Depends(get_current_user)):
                 stage = "internal_error"
                 result = checked_program(answer, meta, body)
                 result["attempts"] = attempt + 1
+                result["switched"] = switched
             else:
                 if meta.get("status_code") != 200 or meta.get("finish_reason") == "length":
                     raise ValueError
                 result = verify(answer, body.excerpts)
             break
         except ScopeError as problem:
-            verification.record(identity[0], "strict", "scope_blocked")
+            log_attempt("scope_blocked", detail=str(problem))
+            if isinstance(problem, ResultMismatch) and repair_allowed and not attempt:
+                prompt = math_program.PROMPT + """
+Independent verification rejected the total. Rebuild the program from source quantities.
+Check that only affected stations lose downtime. Apply floor separately to the completed
+output of ONE station in each group BEFORE multiplying by station count. Return no answer."""
+                payload = math_program.with_number_index(payload)
+                continue
             record(identity, cat, route, 0, time.monotonic()-start, tokens or 0, issue="scope")
             raise HTTPException(422, str(problem)) from None
         except math_program.ProgramError as error:
@@ -242,7 +299,7 @@ def ask(body: Ask, identity=Depends(scope), user=Depends(get_current_user)):
             if attempt and code == "schema_error":
                 reason = math_program.refusal_reason(answer)
                 if reason:
-                    verification.record(identity[0], "strict", "no_plan")
+                    log_attempt("no_plan", detail=reason)
                     record(identity, cat, route, 0, time.monotonic()-start, tokens or 0, issue="other")
                     raise HTTPException(422, "بعد محاولة التصحيح، " + reason + " لم تُعتمد أي نتيجة.") from None
         except Exception:
@@ -250,7 +307,15 @@ def ask(body: Ask, identity=Depends(scope), user=Depends(get_current_user)):
         if not body.arithmetic:
             record(identity, cat, route, 0, time.monotonic()-start, 0, max(30,meta.get("retry_after") or 0))
             raise HTTPException(502, "تعذر الحصول على إجابة موثقة. لم نرسل طلبًا بديلًا.")
-        verification.record(identity[0], "strict", code)
+        log_attempt(code, detail=unit_detail or FAILURES[code])
+        if fallback_allowed and not attempt and code in {"provider_error","provider_limit","provider_auth","reply_empty"}:
+            alternative = select([k for k in routes if k != route], previous, time.time())
+            if alternative:
+                record(identity, cat, route, 0, time.monotonic()-started, count or 0,
+                       max(60, meta.get("retry_after") or 0), "other")
+                route = alternative
+                switched = True
+                continue
         if repair_allowed and not attempt and code in REPAIRABLE:
             # Regenerate from original inputs. Never embed untrusted generated text in system instructions.
             prompt = math_program.PROMPT + "\nRebuild once from the original data. Previous rejection: " + (unit_hint or FAILURES[code])
@@ -261,7 +326,7 @@ def ask(body: Ask, identity=Depends(scope), user=Depends(get_current_user)):
         wait = max(30, meta.get("retry_after") or 0) if code.startswith("provider_") else 0
         issue = "sources" if code=="source_error" else "format" if code in {"json_error","schema_error","reply_cut"} else "other"
         record(identity, cat, route, 0, time.monotonic()-start, tokens or 0, wait, issue)
-        note = "بعد محاولة التصحيح، " if attempt else ""
+        note = "بعد تجربة البديل، " if switched else "بعد محاولة التصحيح، " if attempt else ""
         if code == "unit_error" and not repair_allowed:
             note = "لم يُطلب تصحيح تلقائي. "
         raise HTTPException(502, note + (unit_detail or FAILURES[code]) + " لم تُعتمد أي نتيجة.")
@@ -269,17 +334,25 @@ def ask(body: Ask, identity=Depends(scope), user=Depends(get_current_user)):
     if body.arithmetic:
         trace=result["calculation"]
         shape="|".join(r["formula"] for r in trace if r["source"] is None)
-        verification.record(identity[0],"strict",result["verification"]["state"],shape=shape)
+        log_attempt(result["verification"]["state"], trace, shape)
+        if body.memory and result["verification"]["state"] == "scope_checked":
+            try:
+                result["memorySaved"] = experience.remember(get_database(), cache_key, sources, answer, result["verification"])
+            except Exception:
+                logging.getLogger(__name__).warning("Could not persist verified template")
     else:
         verification.record(identity[0],"excerpts","citations_only")
     # This weight only selects the delivery route. It is not a correctness score.
-    updated=record(identity,cat,route,.78,elapsed,tokens or 0)
+    updated=record(identity,cat,route,.68 if attempt and not switched else .78,
+                   time.monotonic()-started if switched else elapsed, (count if switched else tokens) or 0)
     if getattr(user,"role",None)==UserRole.SUPER_ADMIN:
         from agent_system.core.connectors.nvidia_connector import ULTRA
         result["audit"]=dict(route=route,model=ULTRA if route=="ultra" else MODELS[route],
             seconds=round(elapsed,2),tokens=tokens,
             before={k: round(v,4) for k,v in priorities(routes,previous,selected_at).items()},
             after=diagnostics(user,routes,updated)["priorities"],issues=updated[route]["issues"])
+    if body.benchmark:
+        return result
     receipt=uuid.uuid4().hex
     get_database().set_document(key(identity,"latest"),dict(receipt=receipt,route=route,cat=cat))
     return dict(result,receipt=receipt)

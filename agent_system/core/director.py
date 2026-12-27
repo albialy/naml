@@ -1,3 +1,4 @@
+from agent_system.core.local_calendar import date_text, direct_calendar
 import json
 import re
 from datetime import datetime
@@ -402,7 +403,7 @@ Check whether the answer satisfies the request and is supported by the evidence.
         if hasattr(connector, "reasoning_effort"):
             connector.reasoning_effort = "low"
         response = self._invoke(memory, connector, "route",
-            ROUTER_PROMPT + "\n" + answer_style(memory.response_detail),
+            ROUTER_PROMPT + "\n" + answer_style(memory.response_detail) + "\nCurrent civil date: " + date_text(memory).splitlines()[0],
             memory.conversation_context(compact=True) + "\nCURRENT REQUEST: " + task,
             0.1, min(config.get("max_tokens", 2048), policy.router_max_tokens))
         from agent_system.core.worker import _is_error_response
@@ -537,7 +538,11 @@ Check whether the answer satisfies the request and is supported by the evidence.
             memory.save_to_file()
             # Adaptive routing is now the default path for every request. Legacy
             # adaptive_routing=False no longer forces seven-stage analysis.
-            strategy = {"route": "vision"} if memory.image_ids else self.choose_strategy(task, memory)
+            calendar = None if memory.image_ids else direct_calendar(task, memory)
+            if calendar:
+                strategy = {"route": "direct", "answer": calendar, "reason": "تقويم محلي من ساعة الخادم"}
+            else:
+                strategy = {"route": "vision"} if memory.image_ids else self.choose_strategy(task, memory)
             route = strategy["route"]
             memory.execution.update(route=route, reason=str(strategy.get("reason", ""))[:300],
                                     project_relevant=strategy.get("project_relevant") is True,

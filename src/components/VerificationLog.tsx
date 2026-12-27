@@ -29,7 +29,18 @@ const states:Record<string,string>={
 }
 const critics:Record<string,string>={same:"نفس النموذج",distinct_id:"معرّف نموذج مختلف",unknown:"الاستقلال غير معلوم",none:"—"}
 const methods:Record<string,string>={strict:"حساب صارم",excerpts:"تحليل مقاطع",linear_program:"تحسين خطي",team:"فريق",vision:"صور",single:"فردي",direct:"مباشر",research:"بحث",clarify:"استيضاح"}
-type Row={method:string;at:string;state:string;critic:string;severity:number|null;shape?:string}
+type Execution={run:string;model:string;attempt:number;seconds?:number;tokens?:number;status?:number;detail?:string;benchmark?:boolean;
+  trace?:{value:string;formula:string;unit:string}[];operations?:(string|number)[][]}
+function Run({data:d}:{data:Execution}){
+  return <details className="naml-run"><summary>تفاصيل التنفيذ · {d.attempt?"محاولة "+d.attempt:"إعادة تنفيذ محلية"} {d.benchmark&&" · اختبار"}</summary>
+    <p><bdi>{d.model}</bdi> · {d.seconds??"—"} ثانية · {d.tokens??"—"} توكن {d.status&&<bdi>HTTP {d.status}</bdi>}</p>
+    <small>رقم التجربة <bdi>{d.run.slice(0,10)}</bdi></small>
+    {d.detail&&<p>{d.detail}</p>}
+    {d.trace?.length?<ol>{d.trace.map((t,i)=><li key={i}><bdi dir="ltr">#{i+1} · {t.formula} = {t.value}</bdi> {t.unit}</li>)}</ol>:
+     !!d.operations?.length&&<details><summary>العمليات المقترحة المرفوضة</summary><pre dir="ltr">{d.operations.map(s=>s.join(" ")).join("\n")}</pre></details>}
+  </details>
+}
+type Row={execution?:Execution;method:string;at:string;state:string;critic:string;severity:number|null;shape?:string}
 export function VerificationLog({owner}:{owner?:string}){
   const viewer=useAuthStore(s=>s.user)
   const [open,setOpen]=useState(false)
@@ -44,6 +55,7 @@ export function VerificationLog({owner}:{owner?:string}){
         <div className="max-h-80 overflow-auto">{log.data.map((r,i)=><div key={i} className="border-b py-3">
           <strong>{states[r.state]||"غير محدد"}</strong>
           <div className="text-sm">{new Date(r.at).toLocaleString("ar-EG")} · {methods[r.method]||"مهمة"}</div>
+          {viewer?.role==="super_admin"&&r.execution&&<Run data={r.execution}/>}
           {r.severity!==null&&<div>شدة ملاحظات الناقد {r.severity} من ١٠</div>}
           {viewer?.role==="super_admin"&&r.critic!=="none"&&<small>المراجعة · {critics[r.critic]}</small>}
           {viewer?.role==="super_admin"&&r.shape&&<small>بصمة الخطوات · <bdi>{r.shape}</bdi></small>}

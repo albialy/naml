@@ -15,6 +15,10 @@ class ScopeError(ValueError):
     pass
 
 
+class ResultMismatch(ScopeError):
+    """Only a well-defined, independently checked numerical mismatch is repairable."""
+
+
 def normalize(text):
     return re.sub("[ً-ٟـ]", "", unicodedata.normalize("NFKC", text).translate(TRANSLATE))
 
@@ -51,6 +55,6 @@ def verify(sources, inputs, result, unit):
     loss=regular-(net-down)//cycle
     expected=total*regular-affected*loss
     if expected!=result:
-        raise ScopeError("لم تطابق نتيجة البرنامج حساب المحطات السليمة والمتعطلة. أُوقفت النتيجة. راجع نطاق العطل وزمن الوحدة.")
+        raise ResultMismatch("لم تطابق نتيجة البرنامج حساب المحطات السليمة والمتعطلة. أُوقفت النتيجة. راجع نطاق العطل وزمن الوحدة.")
     return {"state":"scope_checked","stations":int(total),"affected":int(affected),
             "net":str(net),"down":str(down),"cycle":str(cycle)}
