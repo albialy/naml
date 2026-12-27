@@ -37,18 +37,53 @@ def remember(db, key, sources, answer, check):
     return True
 
 
+def _bind_production(plan, roles):
+    """Recover roles from the saved program, including pre-upgrade templates.
+    Two durations must be unambiguously related by net minus downtime.
+    """
+    minutes, down, affected, total, cycle = roles
+    times = {}
+    counts = {0: affected, 1: total}
+    rates = {1: cycle}
+    for index, item in enumerate(plan["inputs"], 1):
+        source, _, unit = item
+        if source == 0 and unit == "دقيقة":
+            times[index] = item
+        elif not unit and source in counts:
+            item[1] = counts.pop(source)
+        elif unit == "دقيقة/عبوة" and source in rates:
+            item[1] = rates.pop(source)
+        else:
+            return False
+    if len(times) != 2 or counts or rates:
+        return False
+    pairs = {tuple(s[1:]) for s in plan["steps"] if s[0] == "sub" and set(s[1:]) == set(times)}
+    if len(pairs) != 1:
+        return False
+    net_ref, down_ref = pairs.pop()
+    times[net_ref][1], times[down_ref][1] = minutes, down
+    return True
+
+
 def replay(db, key, sources):
     digest, slots = signature(sources)
-    for row in db.get_document(key, []):
-        if row["signature"] != digest:
+    entries = db.get_document(key, [])
+    roles = math.scope_check.production_slots(sources) if entries else None
+    for row in sorted(entries, key=lambda r: r.get("signature") != digest):
+        try:
+            plan = copy.deepcopy(row["template"])
+            if row["signature"] == digest:
+                for item in plan["inputs"]:
+                    item[1] = slots[item[0], item[1]]
+            elif not roles or not _bind_production(plan, roles):
+                continue
+            result = math.execute(json.dumps(plan), sources[0], sources[1:])
+            check = result["verification"]
+            if check["state"] == "scope_checked" and not check["unmatched"]:
+                return result
+        except (ValueError, KeyError, IndexError, TypeError, ArithmeticError):
+            # Reject stale/incompatible templates without weakening verification.
             continue
-        plan = copy.deepcopy(row["template"])
-        for item in plan["inputs"]:
-            item[1] = slots[item[0], item[1]]
-        result = math.execute(json.dumps(plan), sources[0], sources[1:])
-        check = result["verification"]
-        if check["state"] == "scope_checked" and not check["unmatched"]:
-            return result
     return None
 
 
