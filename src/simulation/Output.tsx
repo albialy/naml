@@ -1,3 +1,4 @@
+import {ResultTools} from "./ResultTools"
 import {Duration} from "./Duration"
 import { useState } from "react"
 import Markdown from "react-markdown"
@@ -50,6 +51,9 @@ export function Capacity({question, excerpts}:{question:string;excerpts:string[]
     {!editing && out && <div aria-live="polite">
       <div className="nm-verdict">{out.extra?<>المطلوب {workers(out.extra)} مع محطة لكل عامل</>:"الطاقة الحالية تكفي لتحقيق الهدف في المتوسط"}</div>
       <div className="nm-stats">{[["الصالح حاليًا",out.actual],["العجز المتوقع",out.gap],["بعد الإضافة",out.after]].map(([label,v])=><div key={label}><small>{label}</small><b dir="ltr">{fmt(Number(v))}</b></div>)}</div>
+      <ResultTools report={{title:"حاسبة المحطات المتوازية",summary:"الإنتاج الصالح المتوقع "+fmt(out.actual)+" وحدة",
+        notes:["الهدف "+fmt(out.target)+" · العجز "+fmt(out.gap),"العمال الإضافيون "+out.extra+" · الإنتاج بعد الإضافة "+fmt(out.after),"الهدر "+values.waste+"% · الإنتاج الخام "+fmt(out.gross),"النتائج بعد الهدر متوسطات متوقعة."],
+        tables:[{title:"توزيع وقت العمل",columns:["حالة المحطة","عدد المحطات","دقائق العمل","إنتاج المحطة"],rows:[["سليمة",out.normal,out.net,out.full],["بها عطل",out.affected,out.net-out.down,out.partial]]}]}}/>
       <h4>توزيع وقت العمل</h4>
       <div className="nm-scroll nm-cap-table"><table><thead><tr><th>المحطات</th><th>دقائق العمل</th><th>الإنتاج الخام</th></tr></thead>
       <tbody>{[[out.normal,"سليمة",out.net,out.full],[out.affected,"بها عطل",out.net-out.down,out.partial]].map(([n,s,t,v])=><tr key={s}><td>{n} {s}</td><td>{t}</td><td><bdi dir="ltr">{n} × {v} = {fmt(Number(n)*Number(v))}</bdi></td></tr>)}</tbody></table></div>

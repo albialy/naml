@@ -1,3 +1,4 @@
+import {ResultTools,stepsTable} from "./ResultTools"
 
 import { Capacity, RichText } from "./Output"
 import { relevant } from "./capacity"
@@ -12,7 +13,7 @@ type Audit = {route:string;model:string;seconds:number;tokens:number|null;before
 const reasons = {scope:"نطاق القيد", math:"الحساب", sources:"المصادر", format:"التنسيق", other:"أخرى"}
 type Step = {source:number|null;formula:string;value:string;unit:string}
 type Verification={state:string;stations?:number;affected?:number;net?:string;down?:string;cycle?:string}
-function ArithmeticReport({rows,hits,check}:{rows:Step[];hits:Hit[];check?:Verification}){
+function ArithmeticReport({rows,hits,check,question,reused}:{question:string;reused?:boolean;rows:Step[];hits:Hit[];check?:Verification}){
   const last=rows[rows.length-1]
   return <>
     <div className="nm-top"><strong>نتيجة الحساب</strong><span>تنفيذ برمجي</span></div>
@@ -20,6 +21,11 @@ function ArithmeticReport({rows,hits,check}:{rows:Step[];hits:Hit[];check?:Verif
     {check?.state==="scope_checked"?<div className="nm-pass">
       طابقت النتيجة حسابًا مستقلًا لنطاق العطل. توقفت {check.affected} من {check.stations} محطة لمدة {check.down} دقيقة ضمن {check.net} دقيقة عمل. زمن الوحدة {check.cycle} دقيقة.
     </div>:<p>تم التحقق من الأرقام والعمليات فقط. راجع الوحدات وعلاقات القيود قبل اعتماد النتيجة.</p>}
+    <ResultTools report={{title:"تقرير الحساب الصارم",summary:last.value+" "+last.unit,
+      notes:[question,check?.state==="scope_checked"?
+        `طابقت النتيجة حسابًا مستقلًا لنطاق العطل. توقفت ${check.affected} من ${check.stations} محطة لمدة ${check.down} دقيقة ضمن ${check.net} دقيقة عمل. زمن الوحدة ${check.cycle} دقيقة.`:
+        "تحقق حسابي فقط. راجع الوحدات والقيود.",reused?"إعادة تنفيذ طريقة محفوظة دون طلب خارجي.":"تنفيذ برمجي على خادم نمل."],
+      tables:[stepsTable(rows)],sources:hits.map((h,i)=>(i+1)+" · "+h.name+" · السطور "+h.line+"–"+h.end+" · "+h.body)}}/>
     <details open><summary>كيف تم الوصول إلى النتيجة؟</summary>
       <div className="nm-scroll"><table><thead><tr><th>المرجع</th><th>المدخل أو العملية</th><th>القيمة</th><th>الوحدة</th></tr></thead>
         <tbody>{rows.map((r,i)=><tr key={i}>
@@ -228,6 +234,7 @@ export function ContextPanel({projectId,useText,batch,q,leave,searchId,ready,wor
           </label></div>
           <button type="button" className="sim-chip" onClick={compare}>تشغيل المقارنة ({routes.length*budget})</button>
           {bench.length>0&&<><p>مطابقة مستقلة في {bench.filter(b=>b.verified).length} من {bench.length} محاولة</p>
+          <ResultTools report={{title:"مختبر المدير",summary:"مطابقة مستقلة في "+bench.filter(b=>b.verified).length+" من "+bench.length+" محاولة",notes:[q],tables:[{title:"المقارنة",columns:["النموذج","النتيجة","الثواني","التوكنات"],rows:bench.map(b=>[b.model,b.status,b.seconds??null,b.tokens??null])}]}}/>
           {bench.map((b,i)=><p key={i}><bdi>{b.model}</bdi> · {b.status} · {b.seconds??"—"} ثانية · {b.tokens??"—"} توكن</p>)}</>}
         </details>}
       </>}
@@ -236,9 +243,10 @@ export function ContextPanel({projectId,useText,batch,q,leave,searchId,ready,wor
         {result.memorySaved&&<p>حُفظت طريقة الحل لإعادة التحقق منها عند الاستخدام.</p>}
         {result.switched&&<p>نجح التنفيذ على المسار البديل.</p>}
         {result.attempts===2 && !result.switched && <p>نجح التنفيذ بعد محاولة تصحيح واحدة. راجع سبب رفض المحاولة الأولى في سجل التحقق.</p>}
-        {result.calculation?<ArithmeticReport rows={result.calculation} hits={selected} check={result.verification}/>:<>
+        {result.calculation?<ArithmeticReport question={q} reused={result.reused} rows={result.calculation} hits={selected} check={result.verification}/>:<>
         <div className="nm-top"><strong>تحليل المقاطع</strong><span>تمت مطابقة الاقتباسات</span></div>
         <small>راجع الاستنتاجات والأرقام. التحقق هنا يخص نصوص الاقتباسات فقط.</small>
+        <ResultTools report={{title:"تحليل المقاطع",summary:result.answer,notes:[q,"تمت مطابقة الاقتباسات فقط. راجع الاستنتاجات."],tables:[],sources:result.quotes.map(r=>"["+r.id+"] "+(selected[r.id-1]?.name||"")+" · "+r.text)}}/>
         <RichText text={result.answer}/>
         <details><summary>المصادر والاقتباسات ({result.quotes.length})</summary>
         {result.quotes.map(r=><blockquote key={r.id}><bdi>[{r.id}] {selected[r.id-1]?.name}</bdi> · السطور {selected[r.id-1]?.line}–{selected[r.id-1]?.end}<br/>«{r.text}»</blockquote>)}</details>

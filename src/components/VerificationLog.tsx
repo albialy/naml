@@ -1,3 +1,4 @@
+import {ResultTools,stepsTable} from "../simulation/ResultTools"
 import {useState} from "react"
 import {useQuery} from "@tanstack/react-query"
 import {apiClient} from "../api/client"
@@ -35,6 +36,7 @@ function Run({data:d}:{data:Execution}){
   return <details className="naml-run"><summary>تفاصيل التنفيذ · {d.attempt?"محاولة "+d.attempt:"إعادة تنفيذ محلية"} {d.benchmark&&" · اختبار"}</summary>
     <p><bdi>{d.model}</bdi> · {d.seconds??"—"} ثانية · {d.tokens??"—"} توكن {d.status&&<bdi>HTTP {d.status}</bdi>}</p>
     <small>رقم التجربة <bdi>{d.run.slice(0,10)}</bdi></small>
+    {!!d.trace?.length&&<ResultTools report={{title:"سجل الحساب",summary:d.trace.at(-1)!.value+" "+d.trace.at(-1)!.unit,notes:["التجربة "+d.run.slice(0,10),d.attempt?"المحاولة "+d.attempt:"إعادة تنفيذ محلية"],tables:[stepsTable(d.trace)]}}/>}
     {d.detail&&<p>{d.detail}</p>}
     {d.trace?.length?<ol>{d.trace.map((t,i)=><li key={i}><bdi dir="ltr">#{i+1} · {t.formula} = {t.value}</bdi> {t.unit}</li>)}</ol>:
      !!d.operations?.length&&<details><summary>العمليات المقترحة المرفوضة</summary><pre dir="ltr">{d.operations.map(s=>s.join(" ")).join("\n")}</pre></details>}
